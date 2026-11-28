@@ -106,7 +106,7 @@ fun HomePage(tabs: TabManager, db: AppDatabase) {
                     modifier = Modifier.size(60.dp).glassSurface(tile).pressScale({ tabs.navigate(sc.url) }, 0.92f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(sc.title.trim().take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = ink)
+                    ShortcutIcon(sc.url, sc.title, ink)
                 }
                 Text(
                     sc.title,

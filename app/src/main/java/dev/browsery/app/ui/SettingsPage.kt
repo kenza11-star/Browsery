@@ -1,25 +1,10 @@
 package dev.browsery.app.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,12 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.browsery.app.R
 import dev.browsery.app.browser.UrlUtils
 import dev.browsery.app.data.AppDatabase
@@ -70,117 +52,83 @@ fun SettingsPage(settings: AppSettings, db: AppDatabase, downloads: DownloadMana
         Toast.makeText(ctx, if (ok) R.string.clear_done else R.string.clear_failed, Toast.LENGTH_SHORT).show()
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            PageHeader(stringResource(R.string.settings_title), onClose)
-            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    OutlinedButton(onClick = onAppearance) { Text(stringResource(R.string.settings_appearance_entry)) }
-                }
-                Section(stringResource(R.string.settings_search))
-                Chips {
-                    SearchEngine.entries.forEach { e ->
-                        FilterChip(
-                            selected = s.searchEngine == e,
-                            onClick = { settings.update { it.copy(searchEngine = e) } },
-                            label = { Text(if (e == SearchEngine.CUSTOM) stringResource(R.string.settings_search_custom_label) else e.label) },
-                        )
-                    }
-                }
-                if (s.searchEngine == SearchEngine.CUSTOM) {
-                    OutlinedTextField(
-                        value = custom,
-                        onValueChange = {
-                            custom = it
-                            settings.update { d -> d.copy(customTemplate = it) }
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.settings_custom_template)) },
-                        isError = custom.isNotEmpty() && !customValid,
-                        supportingText = {
-                            if (!customValid) Text(stringResource(R.string.settings_custom_invalid))
+    val engines = SearchEngine.entries
+    val themes = ThemeMode.entries
+    SettingsScaffold(stringResource(R.string.settings_title), onClose) {
+        SettingsCard(stringResource(R.string.settings_appearance)) {
+            SettingsAction(stringResource(R.string.settings_appearance_entry), onClick = onAppearance)
+            SettingsDivider()
+            Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge)
+            GlassSegmented(
+                options = themes.map {
+                    stringResource(
+                        when (it) {
+                            ThemeMode.SYSTEM -> R.string.theme_system
+                            ThemeMode.LIGHT -> R.string.theme_light
+                            ThemeMode.DARK -> R.string.theme_dark
                         },
                     )
-                    if (!customValid) {
-                        Text(
-                            stringResource(R.string.settings_custom_inactive),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
+                },
+                selected = themes.indexOf(s.theme),
+                onSelect = { i -> settings.update { it.copy(theme = themes[i]) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SettingsSwitch(stringResource(R.string.settings_toolbar_bottom), null, s.toolbarBottom) { v -> settings.update { it.copy(toolbarBottom = v) } }
+        }
 
-                Section(stringResource(R.string.settings_appearance))
-                Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp))
-                Chips {
-                    ThemeMode.entries.forEach { m ->
-                        FilterChip(
-                            selected = s.theme == m,
-                            onClick = { settings.update { it.copy(theme = m) } },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (m) {
-                                            ThemeMode.SYSTEM -> R.string.theme_system
-                                            ThemeMode.LIGHT -> R.string.theme_light
-                                            ThemeMode.DARK -> R.string.theme_dark
-                                        },
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.settings_toolbar_bottom), modifier = Modifier.weight(1f))
-                    Switch(checked = s.toolbarBottom, onCheckedChange = { v -> settings.update { it.copy(toolbarBottom = v) } })
-                }
-                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-
-                Section(stringResource(R.string.dl_title))
-                Text(stringResource(R.string.dl_connections), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp))
-                Chips {
-                    DownloadSettings.ALLOWED.forEach { v ->
-                        FilterChip(
-                            selected = conn == v,
-                            onClick = {
-                                downloads.settings.connections = v
-                                conn = v
-                            },
-                            label = { Text(if (v == 0) stringResource(R.string.dl_conn_auto) else v.toString()) },
-                        )
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-
-                Section(stringResource(R.string.settings_data))
-                Text(stringResource(R.string.clear_note), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pending = Pending.History }) { Text(stringResource(R.string.clear_history)) }
-                }
-                Row(modifier = Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pending = Pending.SiteData }) { Text(stringResource(R.string.clear_site_data)) }
-                }
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    OutlinedButton(onClick = { pending = Pending.Cache }) { Text(stringResource(R.string.clear_cache)) }
-                }
-                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
-
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    OutlinedButton(onClick = { pending = Pending.Reset }) { Text(stringResource(R.string.settings_reset)) }
-                }
-                Section(stringResource(R.string.settings_about))
-                Text(
-                    stringResource(R.string.settings_version, version),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+        SettingsCard(stringResource(R.string.settings_search)) {
+            SettingsDropdown(
+                options = engines.map { if (it == SearchEngine.CUSTOM) stringResource(R.string.settings_search_custom_label) else it.label },
+                selected = engines.indexOf(s.searchEngine),
+                onSelect = { i -> settings.update { it.copy(searchEngine = engines[i]) } },
+            )
+            if (s.searchEngine == SearchEngine.CUSTOM) {
+                OutlinedTextField(
+                    value = custom,
+                    onValueChange = {
+                        custom = it
+                        settings.update { d -> d.copy(customTemplate = it) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.settings_custom_template)) },
+                    isError = custom.isNotEmpty() && !customValid,
+                    supportingText = {
+                        if (!customValid) Text(stringResource(R.string.settings_custom_invalid))
+                    },
                 )
+                if (!customValid) {
+                    Text(stringResource(R.string.settings_custom_inactive), style = MaterialTheme.typography.bodySmall)
+                }
             }
+        }
+
+        SettingsCard(stringResource(R.string.dl_title)) {
+            Text(stringResource(R.string.dl_connections), style = MaterialTheme.typography.labelLarge)
+            val allowed = DownloadSettings.ALLOWED.toList()
+            GlassSegmented(
+                options = allowed.map { if (it == 0) stringResource(R.string.dl_conn_auto) else it.toString() },
+                selected = allowed.indexOf(conn).coerceAtLeast(0),
+                onSelect = { i ->
+                    downloads.settings.connections = allowed[i]
+                    conn = allowed[i]
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        SettingsCard(stringResource(R.string.settings_data), note = stringResource(R.string.clear_note)) {
+            SettingsAction(stringResource(R.string.clear_history)) { pending = Pending.History }
+            SettingsDivider()
+            SettingsAction(stringResource(R.string.clear_site_data)) { pending = Pending.SiteData }
+            SettingsDivider()
+            SettingsAction(stringResource(R.string.clear_cache)) { pending = Pending.Cache }
+        }
+
+        SettingsCard(stringResource(R.string.settings_about)) {
+            Text(stringResource(R.string.settings_version, version), style = MaterialTheme.typography.bodyMedium)
+            SettingsDivider()
+            SettingsAction(stringResource(R.string.settings_reset), danger = true) { pending = Pending.Reset }
         }
     }
 
@@ -225,23 +173,4 @@ private fun clearGecko(ctx: android.content.Context, flags: Long, done: (Boolean
     } catch (e: Exception) {
         done(false)
     }
-}
-
-@Composable
-private fun Section(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Chips(content: @Composable () -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
 }
