@@ -37,6 +37,7 @@ fun SiteInfoDialog(controller: BrowserController, settings: AppSettings, onDismi
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = Glass.Card,
         title = { Text(stringResource(R.string.site_title)) },
         text = {
             Column {
@@ -68,13 +69,14 @@ fun SiteInfoDialog(controller: BrowserController, settings: AppSettings, onDismi
                 if (!globalOn) {
                     Text(stringResource(R.string.site_protection_global_off), style = MaterialTheme.typography.bodySmall)
                 }
+                SettingsDivider()
                 OutlinedButton(
                     onClick = {
                         controller.clearSiteData { ok ->
                             Toast.makeText(ctx, if (ok) R.string.site_cleared else R.string.site_clear_failed, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) { Text(stringResource(R.string.site_clear)) }
             }
         },

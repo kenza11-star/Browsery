@@ -4,27 +4,14 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,57 +45,36 @@ fun AccountPage(auth: AuthManager, onClose: () -> Unit) {
     val state = auth.state
     val busy = state is AuthState.Busy
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
-                }
-                Text(stringResource(R.string.acc_title), style = MaterialTheme.typography.headlineSmall)
-            }
-            if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    SettingsScaffold(stringResource(R.string.acc_title), onClose) {
+        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
 
-            if (state is AuthState.SignedIn) {
-                Text(stringResource(R.string.acc_signed_in_as), style = MaterialTheme.typography.labelLarge)
+        if (state is AuthState.SignedIn) {
+            SettingsCard(stringResource(R.string.acc_signed_in_as)) {
                 Text(state.email.ifBlank { state.userId }, style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { auth.signOut() }) { Text(stringResource(R.string.acc_sign_out)) }
-
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.sync_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = sync.enabled, onCheckedChange = { sync.setEnabled(it) })
-                }
-                Text(stringResource(R.string.sync_consent), style = MaterialTheme.typography.bodySmall)
+                SettingsDivider()
+                SettingsAction(stringResource(R.string.acc_sign_out), danger = true) { auth.signOut() }
+            }
+            SettingsCard(stringResource(R.string.sync_title), note = stringResource(R.string.sync_consent)) {
+                SettingsSwitch(stringResource(R.string.sync_title), null, sync.enabled) { sync.setEnabled(it) }
                 if (sync.enabled) {
                     if (sync.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Button(onClick = { sync.syncNow() }, enabled = !sync.busy) {
+                    Button(onClick = { sync.syncNow() }, enabled = !sync.busy, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.sync_now))
                     }
                     Text(
                         if (sync.lastSyncMs > 0L) {
-                            stringResource(
-                                R.string.sync_last,
-                                DateFormat.getDateTimeInstance().format(Date(sync.lastSyncMs)),
-                            )
+                            stringResource(R.string.sync_last, DateFormat.getDateTimeInstance().format(Date(sync.lastSyncMs)))
                         } else {
                             stringResource(R.string.sync_never)
                         },
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     sync.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
-            } else {
+            }
+        } else {
+            SettingsCard(stringResource(R.string.acc_sign_in)) {
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
@@ -128,34 +94,29 @@ fun AccountPage(auth: AuthManager, onClose: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { auth.signIn(email, password) }, enabled = !busy) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { auth.signIn(email, password) }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.acc_sign_in))
                     }
-                    OutlinedButton(onClick = { auth.signUp(email, password) }, enabled = !busy) {
+                    OutlinedButton(onClick = { auth.signUp(email, password) }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.acc_sign_up))
                     }
                 }
-                OutlinedButton(
-                    onClick = { openGoogle(ctx) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.acc_google)) }
+                OutlinedButton(onClick = { openGoogle(ctx) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.acc_google))
+                }
             }
+        }
 
-            auth.message?.let { msg ->
+        auth.message?.let { msg ->
+            SettingsCard(null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        msg,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { auth.clearMessage() }) { Text(stringResource(R.string.dismiss)) }
                 }
             }
-            Text(stringResource(R.string.acc_limits), style = MaterialTheme.typography.bodySmall)
         }
+        SettingsCard(null, note = stringResource(R.string.acc_limits))
     }
 }
 
