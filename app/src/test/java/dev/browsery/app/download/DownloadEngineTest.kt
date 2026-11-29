@@ -43,6 +43,12 @@ class DownloadEngineTest {
         assertTrue("segmen harus lebih banyak dari koneksi", expectedStarts.size > 4)
     }
 
+    @Test fun thirtyTwoConnectionsProduceIdenticalFile() {
+        server.content = TestServer.gen(12 * 1024 * 1024, 21)
+        assertEquals(Outcome.Completed, run("/file", 32))
+        assertArrayEquals(server.content, part.readBytes())
+    }
+
     @Test fun serverWithoutRangeFallsBackToSingleStream() {
         server.content = TestServer.gen(2 * 1024 * 1024, 7)
         assertEquals(Outcome.Completed, run("/norange", 4))

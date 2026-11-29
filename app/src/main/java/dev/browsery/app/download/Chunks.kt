@@ -48,7 +48,8 @@ object Chunks {
         total < (1L shl 20) -> 1
         total < (16L shl 20) -> 2
         total < (128L shl 20) -> 4
-        else -> 8
+        total < (512L shl 20) -> 8
+        else -> 16
     }
 
     fun encode(chunks: List<Chunk>): String =

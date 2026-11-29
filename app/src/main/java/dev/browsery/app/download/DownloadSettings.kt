@@ -17,6 +17,6 @@ class DownloadSettings(context: Context) {
     val maxConcurrent: Int get() = prefs.getInt("max_concurrent", 3).coerceIn(1, 5)
 
     companion object {
-        val ALLOWED = listOf(0, 1, 2, 4, 8)
+        val ALLOWED = listOf(0, 1, 2, 4, 8, 16, 32)
     }
 }

@@ -4,8 +4,8 @@
     <string name="dl_menu">Unduhan</string>
     <string name="dl_empty">Belum ada unduhan. Tautan berkas yang dibuka di tab biasa akan muncul di sini.</string>
     <string name="dl_clear">Bersihkan daftar</string>
-    <string name="dl_connections">Koneksi paralel per berkas</string>
-    <string name="dl_conn_auto">Otomatis</string>
+    <string name="dl_connections">Koneksi paralel per berkas (kecepatan tetap dibatasi jaringan dan server; sebagian server menolak banyak koneksi)</string>
+    <string name="dl_conn_auto">Auto</string>
 
     <string name="dl_state_queued">Menunggu giliran</string>
     <string name="dl_state_paused">Dijeda · %1$s</string>
