@@ -88,5 +88,12 @@ dependencies {
     // Mesin web: GeckoView rilis stabil, arm64-v8a.
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:159.0.20261102144711")
 
+    // Pindai QR untuk Authenticator: ZXing core (Java murni, di perangkat) + CameraX untuk pratinjau/analisis.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+
     testImplementation("junit:junit:4.13.2")
 }

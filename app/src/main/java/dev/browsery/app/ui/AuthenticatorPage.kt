@@ -1,12 +1,22 @@
 package dev.browsery.app.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,14 +64,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import dev.browsery.app.R
 import dev.browsery.app.otp.Base32
 import dev.browsery.app.otp.OtpAlgorithm
 import dev.browsery.app.otp.OtpEntry
 import dev.browsery.app.otp.OtpStore
 import dev.browsery.app.otp.OtpUri
+import dev.browsery.app.otp.QrDecode
 import dev.browsery.app.otp.Totp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Authenticator lokal: kode TOTP dihitung di perangkat. Layar ini ditandai FLAG_SECURE (tanpa screenshot/rekam layar). */
 @Composable
@@ -83,6 +99,29 @@ fun AuthenticatorPage(store: OtpStore, onClose: () -> Unit) {
     var renaming by remember { mutableStateOf<OtpEntry?>(null) }
     var deleting by remember { mutableStateOf<OtpEntry?>(null) }
     val copiedMsg = stringResource(R.string.otp_copied)
+    val scope = rememberCoroutineScope()
+    var scanning by remember { mutableStateOf(false) }
+    val addedMsg = stringResource(R.string.otp_added)
+    val scanFail = stringResource(R.string.otp_scan_fail)
+    val dupMsg = stringResource(R.string.otp_duplicate)
+    val camDenied = stringResource(R.string.otp_camera_denied)
+
+    fun handleScanned(text: String?) {
+        val entry = text?.let { OtpUri.parse(it) }
+        when {
+            entry == null -> Toast.makeText(ctx, scanFail, Toast.LENGTH_LONG).show()
+            store.add(entry) -> Toast.makeText(ctx, addedMsg, Toast.LENGTH_SHORT).show()
+            else -> Toast.makeText(ctx, store.error ?: dupMsg, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val camPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scanning = true else Toast.makeText(ctx, camDenied, Toast.LENGTH_LONG).show()
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { handleScanned(withContext(Dispatchers.IO) { decodeQrFromImage(ctx, uri) }) }
+    }
+    BackHandler(enabled = scanning) { scanning = false }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -96,6 +135,24 @@ fun AuthenticatorPage(store: OtpStore, onClose: () -> Unit) {
             ) {
                 item {
                     Text(stringResource(R.string.otp_intro), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    scanning = true
+                                } else {
+                                    camPermission.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.otp_scan)) }
+                        FilledTonalButton(
+                            onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.otp_scan_image)) }
+                    }
                 }
                 store.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 if (store.entries.isEmpty() && store.error == null) {
@@ -145,6 +202,18 @@ fun AuthenticatorPage(store: OtpStore, onClose: () -> Unit) {
         }
     }
 
+    if (scanning) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            QrScanner(Modifier.fillMaxSize()) { text ->
+                scanning = false
+                handleScanned(text)
+            }
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.otp_scan_hint), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { scanning = false }) { Text(stringResource(android.R.string.cancel), color = Color.White) }
+            }
+        }
+    }
     if (adding) AddDialog(store, onDismiss = { adding = false })
     renaming?.let { e -> RenameDialog(e, onDismiss = { renaming = null }) { i, a -> store.rename(e.id, i, a); renaming = null } }
     deleting?.let { e ->
@@ -154,6 +223,25 @@ fun AuthenticatorPage(store: OtpStore, onClose: () -> Unit) {
             confirmButton = { TextButton(onClick = { store.remove(e.id); deleting = null }) { Text(stringResource(R.string.otp_delete)) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(android.R.string.cancel)) } },
         )
+    }
+}
+
+/** Membaca QR dari gambar pilihan pengguna (dikecilkan maksimal ~1600 px agar hemat memori). */
+private fun decodeQrFromImage(ctx: Context, uri: Uri): String? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp: Bitmap = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val text = QrDecode.fromArgb(px, bmp.width, bmp.height)
+        bmp.recycle()
+        text
+    } catch (e: Exception) {
+        null
     }
 }
 
