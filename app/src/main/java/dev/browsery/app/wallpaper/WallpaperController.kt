@@ -83,7 +83,13 @@ class WallpaperController(private val app: Application) {
 
     init {
         val k = runCatching { Kind.valueOf(prefs.getString("kind", "NONE").orEmpty()) }.getOrDefault(Kind.NONE)
-        if (k != Kind.NONE && fileFor(k).exists()) reload(k) else loadDefault()
+        if (k != Kind.NONE && fileFor(k).exists()) {
+            // Tampilkan foto bawaan seketika; wallpaper pilihan menggantikannya setelah selesai dibaca (tanpa layar kosong).
+            loadDefault()
+            reload(k)
+        } else {
+            loadDefault()
+        }
     }
 
     /** Foto bawaan dibuat sinkron (kecil) agar tidak ada kedipan saat aplikasi dibuka. */
