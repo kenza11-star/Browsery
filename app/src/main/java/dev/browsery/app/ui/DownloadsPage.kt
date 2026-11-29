@@ -3,8 +3,6 @@ package dev.browsery.app.ui
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +37,6 @@ import dev.browsery.app.download.DownloadSettings
 import dev.browsery.app.download.DownloadState
 import dev.browsery.app.download.Format
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadsPage(dm: DownloadManager, onClose: () -> Unit) {
     val items by remember { dm.items }.collectAsState(initial = emptyList<DownloadEntity>())
@@ -55,25 +51,18 @@ fun DownloadsPage(dm: DownloadManager, onClose: () -> Unit) {
                     Text(stringResource(R.string.dl_clear))
                 }
             }
-            Text(
-                stringResource(R.string.dl_connections),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DownloadSettings.ALLOWED.forEach { v ->
-                    FilterChip(
-                        selected = conn == v,
-                        onClick = {
-                            dm.settings.connections = v
-                            conn = v
-                        },
-                        label = { Text(if (v == 0) stringResource(R.string.dl_conn_auto) else v.toString()) },
-                    )
-                }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).glassSurface().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.dl_connections), style = MaterialTheme.typography.labelLarge)
+                val allowed = DownloadSettings.ALLOWED
+                GlassSegmented(
+                    options = allowed.map { if (it == 0) stringResource(R.string.dl_conn_auto) else it.toString() },
+                    selected = allowed.indexOf(conn).coerceAtLeast(0),
+                    onSelect = { i ->
+                        dm.settings.connections = allowed[i]
+                        conn = allowed[i]
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (items.isEmpty()) {
                 Text(
