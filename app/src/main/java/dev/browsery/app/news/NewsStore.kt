@@ -31,6 +31,8 @@ class NewsStore(private val context: Context) {
         .followSslRedirects(false)
         .build()
 
+    // JvmName: setter privat bawaan akan bentrok dengan fun setEnabled di bawah.
+    @set:JvmName("assignEnabled")
     var enabled by mutableStateOf(prefs.getBoolean("enabled", true))
         private set
     var items by mutableStateOf(loadCache())
