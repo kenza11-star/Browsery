@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="news_title">Berita IT terbaru</string>
+    <string name="news_updated">Diperbarui %1$s</string>
+    <string name="news_refresh">Segarkan berita</string>
+    <string name="news_all">Semua</string>
+    <string name="news_ai">AI</string>
+    <string name="news_code">Kode</string>
+    <string name="news_github">GitHub</string>
+    <string name="news_loading">Memuat berita…</string>
+    <string name="news_failed">Berita gagal dimuat. Periksa koneksi lalu tekan segarkan.</string>
+    <string name="news_empty">Belum ada berita untuk kategori ini.</string>
+    <string name="settings_home">Beranda</string>
+    <string name="settings_home_note">Tekan lama pintasan di beranda untuk mengubah atau menghapusnya.</string>
+    <string name="settings_news">Berita IT di beranda</string>
+    <string name="settings_news_desc">AI, pemrograman, GitHub, dan IT dari umpan RSS publik (HN, GitHub, DEV, Lobsters, Ars). Diambil langsung oleh perangkat; hanya judul dan tautan.</string>
+    <string name="shortcut_added">Pintasan ditambahkan</string>
+</resources>

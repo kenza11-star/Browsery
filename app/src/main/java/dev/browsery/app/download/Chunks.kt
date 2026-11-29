@@ -43,13 +43,12 @@ object Chunks {
         return out
     }
 
-    /** Mode otomatis: jumlah koneksi berdasarkan ukuran file (bukan ukuran jaringan). */
+    /** Mode otomatis: jumlah koneksi berdasarkan ukuran file (bukan ukuran jaringan), maksimum 8. */
     fun autoConnections(total: Long): Int = when {
         total < (1L shl 20) -> 1
         total < (16L shl 20) -> 2
         total < (128L shl 20) -> 4
-        total < (512L shl 20) -> 8
-        else -> 16
+        else -> 8
     }
 
     fun encode(chunks: List<Chunk>): String =
