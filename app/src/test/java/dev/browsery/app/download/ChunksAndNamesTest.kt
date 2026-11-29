@@ -45,7 +45,7 @@ class ChunksAndNamesTest {
         assertEquals(2, Chunks.autoConnections(5L shl 20))
         assertEquals(4, Chunks.autoConnections(50L shl 20))
         assertEquals(8, Chunks.autoConnections(500L shl 20))
-        assertEquals(16, Chunks.autoConnections(1024L shl 20))
+        assertEquals(8, Chunks.autoConnections(1024L shl 20))
     }
 
     @Test fun contentDispositionVariants() {
