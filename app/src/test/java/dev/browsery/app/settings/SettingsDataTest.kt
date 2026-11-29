@@ -12,10 +12,10 @@ class SettingsDataTest {
         UrlUtils.currentTemplate = UrlUtils.DEFAULT_SEARCH_TEMPLATE
     }
 
-    @Test fun defaultsAreGoogleSystemTop() {
+    @Test fun defaultsAreGoogleDarkTop() {
         val d = SettingsData()
         assertEquals(SearchEngine.GOOGLE.template, d.searchTemplate())
-        assertEquals(ThemeMode.SYSTEM, d.theme)
+        assertEquals(ThemeMode.DARK, d.theme)
         assertEquals(false, d.toolbarBottom)
         assertEquals(UrlUtils.DEFAULT_SEARCH_TEMPLATE, SearchEngine.GOOGLE.template)
     }
@@ -41,8 +41,9 @@ class SettingsDataTest {
     @Test fun unknownIdsFallBackToDefaults() {
         assertEquals(SearchEngine.GOOGLE, SearchEngine.fromId("nope"))
         assertEquals(SearchEngine.GOOGLE, SearchEngine.fromId(null))
-        assertEquals(ThemeMode.SYSTEM, ThemeMode.fromId("nope"))
+        assertEquals(ThemeMode.DARK, ThemeMode.fromId("nope"))
         assertEquals(ThemeMode.DARK, ThemeMode.fromId("dark"))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromId("light"))
     }
 
     @Test fun currentTemplateDrivesAddressBarSearch() {

@@ -17,9 +17,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import dev.browsery.app.BrowseryApp
 import dev.browsery.app.R
 import dev.browsery.app.browser.UrlUtils
 import dev.browsery.app.data.AppDatabase
+import dev.browsery.app.data.ShortcutEntity
 import dev.browsery.app.download.DownloadManager
 import dev.browsery.app.download.DownloadSettings
 import dev.browsery.app.engine.GeckoRuntimeProvider
@@ -37,6 +39,8 @@ fun SettingsPage(settings: AppSettings, db: AppDatabase, downloads: DownloadMana
     val scope = rememberCoroutineScope()
     val s by settings.state.collectAsState()
     var pending by remember { mutableStateOf<Pending?>(null) }
+    var addShortcut by remember { mutableStateOf(false) }
+    val news = (ctx.applicationContext as BrowseryApp).news
     var custom by remember { mutableStateOf(s.customTemplate) }
     var conn by remember { mutableStateOf(downloads.settings.connections) }
     val customValid = UrlUtils.isValidSearchTemplate(custom)
@@ -74,6 +78,15 @@ fun SettingsPage(settings: AppSettings, db: AppDatabase, downloads: DownloadMana
                 modifier = Modifier.fillMaxWidth(),
             )
             SettingsSwitch(stringResource(R.string.settings_toolbar_bottom), null, s.toolbarBottom) { v -> settings.update { it.copy(toolbarBottom = v) } }
+        }
+
+        SettingsCard(stringResource(R.string.settings_home), note = stringResource(R.string.settings_home_note)) {
+            SettingsAction(stringResource(R.string.shortcut_add)) { addShortcut = true }
+            SettingsDivider()
+            SettingsSwitch(stringResource(R.string.settings_news), stringResource(R.string.settings_news_desc), news.enabled) { v ->
+                news.setEnabled(v)
+                if (v) news.refresh(5 * 60_000L)
+            }
         }
 
         SettingsCard(stringResource(R.string.settings_search)) {
@@ -130,6 +143,21 @@ fun SettingsPage(settings: AppSettings, db: AppDatabase, downloads: DownloadMana
             SettingsDivider()
             SettingsAction(stringResource(R.string.settings_reset), danger = true) { pending = Pending.Reset }
         }
+    }
+
+    if (addShortcut) {
+        ShortcutDialog(
+            initial = null,
+            onDismiss = { addShortcut = false },
+            onSave = { title, url ->
+                scope.launch {
+                    db.shortcutDao().insert(ShortcutEntity(title = title, url = url, position = db.shortcutDao().nextPosition()))
+                    Toast.makeText(ctx, R.string.shortcut_added, Toast.LENGTH_SHORT).show()
+                }
+                addShortcut = false
+            },
+            onDelete = { addShortcut = false },
+        )
     }
 
     pending?.let { p ->

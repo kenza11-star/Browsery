@@ -28,7 +28,8 @@ enum class ThemeMode(val id: String) {
     ;
 
     companion object {
-        fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: SYSTEM
+        /** Tema gelap menjadi bawaan; pilihan yang sudah disimpan pengguna tidak berubah. */
+        fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: DARK
     }
 }
 
@@ -69,7 +70,7 @@ object Hosts {
 data class SettingsData(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val customTemplate: String = "",
-    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val theme: ThemeMode = ThemeMode.DARK,
     val toolbarBottom: Boolean = false,
     val trackingLevel: TrackingLevel = TrackingLevel.STANDARD,
     val cookiePolicy: CookiePolicy = CookiePolicy.ISOLATE,
