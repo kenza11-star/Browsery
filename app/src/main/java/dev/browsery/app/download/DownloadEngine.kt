@@ -4,11 +4,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.InetAddress
+import java.net.Socket
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLongArray
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
 import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -69,6 +73,9 @@ private class Redirect(val to: String)
  *   diambil bergantian oleh N pekerja (lihat [Chunks.planSegments]).
  * - Selain itu: satu aliran biasa (tidak dapat dilanjutkan; mulai ulang dari nol).
  * - Resume hanya bila total, ETag/Last-Modified sama dan file parsial utuh; selain itu dimulai ulang dari nol.
+ *
+ * Batas yang tidak bisa dilewati: kecepatan akhir dibatasi bandwidth jaringan dan kebijakan server (sebagian server
+ * membatasi per koneksi atau menolak banyak koneksi). Lebih banyak koneksi tidak selalu lebih cepat.
  */
 class DownloadEngine(private val cfg: Config = Config()) {
     data class Config(
@@ -77,7 +84,9 @@ class DownloadEngine(private val cfg: Config = Config()) {
         val maxRetries: Int = 3,
         val backoffBaseMs: Long = 500,
         val minParallelBytes: Long = 1L shl 20,
-        val bufferBytes: Int = 64 * 1024,
+        val bufferBytes: Int = 128 * 1024,
+        /** Buffer terima TCP per koneksi; lebih besar membantu jaringan cepat dengan latensi tinggi (OS boleh membatasi). */
+        val socketReceiveBytes: Int = 1 shl 20,
         val userAgent: String = "Mozilla/5.0 (Android 14; Mobile; rv:159.0) Gecko/159.0 Firefox/159.0",
     )
 
@@ -88,7 +97,8 @@ class DownloadEngine(private val cfg: Config = Config()) {
         .retryOnConnectionFailure(true)
         .connectTimeout(cfg.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(cfg.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        .connectionPool(ConnectionPool(32, 60, TimeUnit.SECONDS))
+        .socketFactory(BigBufferSocketFactory(cfg.socketReceiveBytes))
+        .connectionPool(ConnectionPool(64, 60, TimeUnit.SECONDS))
         .build()
 
     /**
@@ -349,8 +359,7 @@ class DownloadEngine(private val cfg: Config = Config()) {
                         val want = minOf(buf.size.toLong(), chunk.end - pos + 1).toInt()
                         val n = ins.read(buf, 0, want)
                         if (n < 0) break
-                        raf.seek(pos)
-                        raf.write(buf, 0, n)
+                        writeFully(raf, buf, n, pos)
                         pos += n
                         done.addAndGet(i, n.toLong())
                     }
@@ -418,6 +427,14 @@ class DownloadEngine(private val cfg: Config = Config()) {
 
     // -------------------------------------------------------------- helpers
 
+    /** Tulis posisi-mutlak lewat FileChannel (tanpa seek terpisah); aman dipakai bersamaan oleh banyak pekerja. */
+    private fun writeFully(raf: RandomAccessFile, buf: ByteArray, n: Int, pos: Long) {
+        val bb = ByteBuffer.wrap(buf, 0, n)
+        var p = pos
+        val ch = raf.channel
+        while (bb.hasRemaining()) p += ch.write(bb, p)
+    }
+
     private fun request(url: String, referer: String?): Request {
         val http = url.toHttpUrlOrNull() ?: throw DownloadException(Reason.UNSUPPORTED, "Alamat atau skema tidak didukung")
         val b = Request.Builder()
@@ -456,4 +473,26 @@ class DownloadEngine(private val cfg: Config = Config()) {
         const val MAX_REDIRECTS = 10
         val CONTENT_RANGE = Regex("(?i)bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)")
     }
+}
+
+/** Pabrik soket yang mengatur buffer terima sebelum tersambung (efektif untuk TCP window). Selain itu perilakunya standar. */
+private class BigBufferSocketFactory(private val rcvBytes: Int) : SocketFactory() {
+    private val d: SocketFactory = SocketFactory.getDefault()
+
+    private fun tune(s: Socket): Socket {
+        try {
+            s.receiveBufferSize = rcvBytes
+        } catch (e: Exception) {
+            // ditolak OS: pakai bawaan
+        }
+        return s
+    }
+
+    override fun createSocket(): Socket = tune(d.createSocket())
+    override fun createSocket(host: String, port: Int): Socket = tune(d.createSocket(host, port))
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        tune(d.createSocket(host, port, localHost, localPort))
+    override fun createSocket(host: InetAddress, port: Int): Socket = tune(d.createSocket(host, port))
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        tune(d.createSocket(address, port, localAddress, localPort))
 }
