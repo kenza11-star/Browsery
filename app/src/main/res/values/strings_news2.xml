@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="news_heading">Berita IT</string>
+    <string name="news_hide">Sembunyikan</string>
+    <string name="news_show">Tampilkan</string>
+    <string name="news_sources">Sumber berita</string>
+    <string name="news_mode_auto">Auto</string>
+    <string name="news_mode_manual">Manual</string>
+    <string name="news_auto_note">Auto: pilih topik di bawah. Sumber lokal ikut aktif sesuai wilayah perangkat (%1$s), tanpa izin lokasi atau GPS.</string>
+    <string name="news_manual_note">Manual: centang sumber yang ingin ditampilkan.</string>
+    <string name="news_none_selected">Belum ada sumber atau topik yang dipilih. Atur lewat ikon pengaturan di atas.</string>
+    <string name="news_active">Sumber aktif: %1$s</string>
+    <string name="news_done">Selesai</string>
+    <string name="news_local">lokal · %1$s</string>
+</resources>

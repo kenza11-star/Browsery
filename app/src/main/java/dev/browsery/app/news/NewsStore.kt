@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +19,9 @@ import okhttp3.Request
 /**
  * Berita IT langsung dari umpan RSS publik, diambil perangkat sendiri (tanpa server Browsery, tanpa akun).
  * "Real time" = disegarkan berkala saat beranda tampil (tiap 5 menit) dan lewat tombol segarkan; bukan push.
- * Hanya HTTPS, tanpa cookie, tanpa pelacak; judul dan tautan saja. Tersimpan di filesDir agar tampil saat luring.
- * Permintaan hanya berisi alamat umpan publik; tidak ada data pengguna yang dikirim. Dapat dimatikan di Pengaturan.
+ * Mode Auto memilih sumber dari topik yang dicentang + wilayah perangkat (Locale, bukan GPS/izin lokasi);
+ * mode Manual memakai sumber yang dicentang. Hanya HTTPS; judul dan tautan saja; tersimpan di filesDir (luring).
+ * Permintaan hanya berisi alamat umpan publik; tidak ada data pengguna yang dikirim.
  */
 class NewsStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("news", Context.MODE_PRIVATE)
@@ -30,6 +32,9 @@ class NewsStore(private val context: Context) {
         .readTimeout(10, TimeUnit.SECONDS)
         .followSslRedirects(false)
         .build()
+
+    /** Kode negara dari pengaturan wilayah perangkat. */
+    val region: String = Locale.getDefault().country.orEmpty()
 
     // JvmName: setter privat bawaan akan bentrok dengan fun setEnabled di bawah.
     @set:JvmName("assignEnabled")
@@ -44,21 +49,73 @@ class NewsStore(private val context: Context) {
     var failed by mutableStateOf(false)
         private set
 
+    /** true = Auto (topik + wilayah), false = Manual (sumber dicentang). */
+    var auto by mutableStateOf(prefs.getBoolean("auto", true))
+        private set
+    var topics by mutableStateOf(loadTopics())
+        private set
+    var manual by mutableStateOf(prefs.getStringSet("manual", NewsSources.DEFAULT_MANUAL)?.toSet() ?: NewsSources.DEFAULT_MANUAL)
+        private set
+
+    /** Bagian berita disembunyikan (hanya judul bagian yang tampil). */
+    var collapsed by mutableStateOf(prefs.getBoolean("collapsed", false))
+        private set
+
+    private var again = false
+
+    fun activeSources(): List<NewsSource> = if (auto) NewsSources.auto(topics, region) else NewsSources.manual(manual)
+
+    /** Berita dari sumber aktif saja (perubahan pilihan langsung berlaku tanpa menunggu unduhan). */
+    val visibleItems: List<NewsItem>
+        get() {
+            val names = activeSources().map { it.name }.toSet()
+            return items.filter { it.source in names }
+        }
+
     fun setEnabled(v: Boolean) {
         enabled = v
         prefs.edit().putBoolean("enabled", v).apply()
     }
 
+    fun collapse(v: Boolean) {
+        collapsed = v
+        prefs.edit().putBoolean("collapsed", v).apply()
+    }
+
+    fun useAuto(v: Boolean) {
+        auto = v
+        prefs.edit().putBoolean("auto", v).apply()
+        refresh()
+    }
+
+    fun toggleTopic(t: Topic) {
+        topics = if (t in topics) topics - t else topics + t
+        prefs.edit().putStringSet("topics", topics.map { it.name }.toSet()).apply()
+        refresh()
+    }
+
+    fun toggleSource(id: String) {
+        manual = if (id in manual) manual - id else manual + id
+        prefs.edit().putStringSet("manual", manual).apply()
+        refresh()
+    }
+
     /** Ambil ulang bila data lebih tua dari [maxAgeMs] (0 = paksa). */
     fun refresh(maxAgeMs: Long = 0L) {
-        if (!enabled || loading) return
+        if (!enabled) return
+        if (loading) {
+            if (maxAgeMs == 0L) again = true
+            return
+        }
         if (maxAgeMs > 0 && System.currentTimeMillis() - updatedAt < maxAgeMs && items.isNotEmpty()) return
+        val sources = activeSources()
+        if (sources.isEmpty()) return
         loading = true
         scope.launch {
-            val results = FEEDS.map { (name, url) ->
+            val results = sources.map { s ->
                 async(Dispatchers.IO) {
                     try {
-                        fetch(name, url)
+                        fetch(s.name, s.url)
                     } catch (e: Exception) {
                         null
                     }
@@ -76,6 +133,10 @@ class NewsStore(private val context: Context) {
                     failed = true
                 }
                 loading = false
+                if (again) {
+                    again = false
+                    refresh()
+                }
             }
         }
     }
@@ -99,6 +160,11 @@ class NewsStore(private val context: Context) {
             }
             return NewsParser.parseRss(name, String(out.toByteArray(), Charsets.UTF_8))
         }
+    }
+
+    private fun loadTopics(): Set<Topic> {
+        val saved = prefs.getStringSet("topics", null) ?: return Topic.entries.toSet()
+        return saved.mapNotNull { n -> Topic.entries.firstOrNull { it.name == n } }.toSet()
     }
 
     private fun saveCache(list: List<NewsItem>) {
@@ -126,12 +192,5 @@ class NewsStore(private val context: Context) {
 
     private companion object {
         const val MAX_BYTES = 1_500_000
-        val FEEDS = listOf(
-            "Hacker News" to "https://news.ycombinator.com/rss",
-            "GitHub" to "https://github.blog/feed/",
-            "DEV" to "https://dev.to/feed",
-            "Lobsters" to "https://lobste.rs/rss",
-            "Ars Technica" to "https://feeds.arstechnica.com/arstechnica/technology-lab",
-        )
     }
 }

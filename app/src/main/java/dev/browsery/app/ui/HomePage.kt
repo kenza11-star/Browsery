@@ -19,11 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -60,8 +56,6 @@ import dev.browsery.app.browser.TabManager
 import dev.browsery.app.browser.UrlUtils
 import dev.browsery.app.data.AppDatabase
 import dev.browsery.app.data.ShortcutEntity
-import dev.browsery.app.news.NewsFilter
-import dev.browsery.app.news.NewsParser
 import dev.browsery.app.news.NewsTab
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,6 +72,7 @@ fun HomePage(tabs: TabManager, db: AppDatabase) {
     var menuFor by remember { mutableStateOf<ShortcutEntity?>(null) }
     val news = (LocalContext.current.applicationContext as BrowseryApp).news
     var tab by remember { mutableStateOf(NewsTab.ALL) }
+    var showSources by remember { mutableStateOf(false) }
     // Segarkan berita selama beranda tampil: sekarang (bila data > 5 menit) lalu tiap menit dicek ulang.
     LaunchedEffect(news.enabled) {
         while (news.enabled) {
@@ -141,41 +136,12 @@ fun HomePage(tabs: TabManager, db: AppDatabase) {
             }
         }
         if (news.enabled) {
-            item(span = { GridItemSpan(maxLineSpan) }) { NewsHeader(news, tab, ink) { tab = it } }
-            val shown = news.items.filter { NewsFilter.matches(it, tab) }.take(30)
-            if (shown.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(
-                            when {
-                                news.loading -> R.string.news_loading
-                                news.failed && news.items.isEmpty() -> R.string.news_failed
-                                else -> R.string.news_empty
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ink.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                }
-            }
-            items(shown, key = { it.url }, span = { GridItemSpan(maxLineSpan) }) { n ->
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).glassSurface(RoundedCornerShape(16.dp))
-                        .pressScale({ tabs.navigate(n.url) }, 0.98f).padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(n.title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    val ago = NewsParser.timeAgo(n.time, System.currentTimeMillis())
-                    Text(
-                        if (ago.isEmpty()) n.source else "${n.source} · $ago",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ink.copy(alpha = 0.72f),
-                    )
-                }
-            }
+            item(span = { GridItemSpan(maxLineSpan) }) { NewsHeader(news, tab, ink, { tab = it }) { showSources = true } }
+            newsItems(news, tab, ink) { tabs.navigate(it) }
         }
     }
+
+    if (showSources) NewsSourcesDialog(news) { showSources = false }
 
     menuFor?.let { sc ->
         AlertDialog(
@@ -261,34 +227,6 @@ fun ShortcutDialog(
 }
 
 private const val NEWS_MAX_AGE_MS = 5 * 60_000L
-
-@Composable
-private fun NewsHeader(news: dev.browsery.app.news.NewsStore, tab: NewsTab, ink: Color, onTab: (NewsTab) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.news_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = ink)
-                if (news.updatedAt > 0) {
-                    Text(
-                        stringResource(R.string.news_updated, NewsParser.timeAgo(news.updatedAt, System.currentTimeMillis())),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ink.copy(alpha = 0.72f),
-                    )
-                }
-            }
-            IconButton(onClick = { news.refresh() }, enabled = !news.loading) {
-                Icon(Icons.Filled.Refresh, stringResource(R.string.news_refresh), tint = ink)
-            }
-        }
-        val tabs = NewsTab.entries
-        GlassSegmented(
-            options = listOf(R.string.news_all, R.string.news_ai, R.string.news_code, R.string.news_github).map { stringResource(it) },
-            selected = tabs.indexOf(tab),
-            onSelect = { onTab(tabs[it]) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
 
 /** Tekan = buka, tekan lama = menu ubah/hapus (dengan getaran halus). */
 @Composable
