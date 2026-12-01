@@ -26,6 +26,16 @@ object ExtensionCatalog {
             "Skrip tidak membaca isi formulir, tidak mengirim data keluar, dan tidak menyimpan apa pun.",
     )
 
+    /** Jembatan bot AI. Sengaja tidak masuk [all]: hanya dipasang lewat persetujuan di Pengaturan > Asisten AI. */
+    val AGENT = BundledExtension(
+        id = "agent@browsery.dev",
+        assetDir = "extensions/agent",
+        name = "Jembatan Bot AI",
+        description = "Membiarkan bot AI membaca teks/elemen halaman dan mengetuk, mengetik, serta scroll atas perintah Anda.",
+        hostAccess = listOf("http://*/*", "https://*/*"),
+        privacyNote = "Berkomunikasi hanya dengan aplikasi ini; tidak mengirim data sendiri ke internet.",
+    )
+
     val all: List<BundledExtension> = listOf(LINK_CLEAN)
 
     fun byId(id: String): BundledExtension? = all.firstOrNull { it.id == id }

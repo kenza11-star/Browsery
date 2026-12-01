@@ -1,6 +1,8 @@
 package dev.browsery.app
 
 import android.app.Application
+import dev.browsery.app.ai.AiAgent
+import dev.browsery.app.ai.AiConfigStore
 import dev.browsery.app.auth.AuthManager
 import dev.browsery.app.data.AppDatabase
 import dev.browsery.app.download.DownloadManager
@@ -26,6 +28,10 @@ class BrowseryApp : Application() {
     val otp: OtpStore by lazy { OtpStore(this) }
 
     val news: NewsStore by lazy { NewsStore(this) }
+
+    val ai: AiConfigStore by lazy { AiConfigStore(this) }
+
+    val agent: AiAgent by lazy { AiAgent(this) }
 
     val wallpaper: WallpaperController by lazy { WallpaperController(this) }
 }
