@@ -1,0 +1,311 @@
+package dev.browsery.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import dev.browsery.app.BrowseryApp
+import dev.browsery.app.R
+import dev.browsery.app.ai.AiProtocol
+import dev.browsery.app.ai.ChatMsg
+import dev.browsery.app.ai.Role
+import dev.browsery.app.browser.TabManager
+import dev.browsery.app.extensions.ExtensionCatalog
+import kotlin.math.roundToInt
+import kotlin.random.Random
+import kotlinx.coroutines.delay
+
+/** Bot bulat hitam bermata yang mengambang di atas browser: seret untuk memindah, ketuk untuk membuka menu chat/perintah. */
+@Composable
+fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, onOpenSettings: () -> Unit) {
+    val ai = app.ai
+    val agent = app.agent
+    val ctl = tabs.state.active?.let { tabs.controllerOf(it.id) }
+    val agentInstalled = app.extensions.installed.containsKey(ExtensionCatalog.AGENT.id)
+    // Pastikan ekstensi jembatan terpasang (persetujuan sudah diberikan saat asisten diaktifkan di Pengaturan).
+    LaunchedEffect(ai.enabled) {
+        if (ai.enabled) app.extensions.install(ExtensionCatalog.AGENT, persist = false)
+    }
+    LaunchedEffect(ctl, agentInstalled) {
+        ctl?.let { agent.bridge.bind(it.session) }
+    }
+
+    var open by remember { mutableStateOf(false) }
+    val botSize = 56.dp
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { maxHeight.toPx() }
+        val bPx = with(density) { botSize.toPx() }
+        val maxX = (wPx - bPx).coerceAtLeast(0f)
+        val maxY = (hPx - bPx).coerceAtLeast(0f)
+        var pos by remember {
+            mutableStateOf(
+                if (ai.botX >= 0f && ai.botY >= 0f) {
+                    Offset(ai.botX.coerceIn(0f, 1f) * maxX, ai.botY.coerceIn(0f, 1f) * maxY)
+                } else {
+                    Offset(maxX - with(density) { 12.dp.toPx() }, hPx * 0.62f)
+                },
+            )
+        }
+
+        Box(
+            Modifier
+                .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                .shadow(10.dp, CircleShape)
+                .pointerInput(Unit) { detectTapGestures(onTap = { open = !open }) }
+                .pointerInput(maxX, maxY) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            if (maxX > 0f && maxY > 0f) ai.saveBotPos(pos.x / maxX, pos.y / maxY)
+                        },
+                    ) { change, drag ->
+                        change.consume()
+                        pos = Offset((pos.x + drag.x).coerceIn(0f, maxX), (pos.y + drag.y).coerceIn(0f, maxY))
+                    }
+                },
+        ) {
+            BotFace(botSize, running = agent.running)
+        }
+
+        AnimatedVisibility(
+            visible = open,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.92f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.92f),
+        ) {
+            BotPanel(
+                app = app,
+                tabs = tabs,
+                maxPanelHeight = maxHeight * 0.62f,
+                onClose = { open = false },
+                onOpenSettings = { open = false; onOpenSettings() },
+            )
+        }
+    }
+}
+
+/** Wajah bot: lingkaran hitam, dua mata putih kebiruan yang berkedip; saat bekerja mata menoleh kiri-kanan. */
+@Composable
+fun BotFace(size: Dp, running: Boolean, modifier: Modifier = Modifier) {
+    val blink = remember { Animatable(1f) }
+    val look = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(Random.nextLong(2200, 5200))
+            blink.animateTo(0.08f, tween(70))
+            blink.animateTo(1f, tween(110))
+        }
+    }
+    LaunchedEffect(running) {
+        if (running) {
+            while (true) {
+                look.animateTo(1f, tween(520))
+                look.animateTo(-1f, tween(900))
+            }
+        } else {
+            look.animateTo(0f, tween(250))
+        }
+    }
+    Canvas(modifier.size(size)) {
+        val r = this.size.minDimension / 2f
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFF2B2B33), Color(0xFF070709)),
+                center = Offset(center.x - r * 0.3f, center.y - r * 0.35f),
+                radius = r * 1.5f,
+            ),
+        )
+        drawCircle(Color.White.copy(alpha = 0.14f), radius = r - r * 0.03f, style = Stroke(width = r * 0.05f))
+        val ew = r * 0.27f
+        val eh = r * 0.52f * blink.value
+        val dx = r * 0.36f
+        val lx = look.value * r * 0.1f
+        val eye = Color(0xFFA8E8FF)
+        for (s in listOf(-1f, 1f)) {
+            val left = center.x + s * dx + lx - ew / 2f
+            val top = center.y - eh / 2f - r * 0.03f
+            drawRoundRect(eye.copy(alpha = 0.25f), Offset(left - ew * 0.25f, top - ew * 0.25f), Size(ew * 1.5f, eh + ew * 0.5f), CornerRadius(ew * 0.75f))
+            drawRoundRect(eye, Offset(left, top), Size(ew, eh), CornerRadius(ew / 2f))
+        }
+    }
+}
+
+@Composable
+private fun BotPanel(app: BrowseryApp, tabs: TabManager, maxPanelHeight: Dp, onClose: () -> Unit, onOpenSettings: () -> Unit) {
+    val ai = app.ai
+    val agent = app.agent
+    var input by remember { mutableStateOf("") }
+    val configured = AiProtocol.endpoint(ai.baseUrl) != null && ai.model.isNotBlank()
+    val listState = rememberLazyListState()
+    LaunchedEffect(agent.messages.size, agent.running) {
+        if (agent.messages.isNotEmpty()) listState.animateScrollToItem(agent.messages.size - 1)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 76.dp).imePadding(),
+        shape = Glass.Card,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        tonalElevation = 6.dp,
+        shadowElevation = 14.dp,
+    ) {
+        Column(Modifier.heightIn(max = maxPanelHeight).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BotFace(30.dp, running = agent.running)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(stringResource(R.string.ai_panel_title), style = MaterialTheme.typography.titleSmall)
+                    val sub = if (agent.running) agent.status else ai.model.ifBlank { stringResource(R.string.ai_not_set) }
+                    Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                if (agent.messages.isNotEmpty() && !agent.running) {
+                    TextButton(onClick = { agent.clear() }) { Text(stringResource(R.string.ai_clear)) }
+                }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.ai_close)) }
+            }
+
+            if (!configured) {
+                Text(stringResource(R.string.ai_need_setup), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.ai_open_settings)) }
+            }
+
+            if (agent.messages.isEmpty() && !agent.running) {
+                Text(stringResource(R.string.ai_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val quick = listOf(R.string.ai_q_analyze, R.string.ai_q_summary, R.string.ai_q_scroll).map { stringResource(it) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    quick.forEach { q -> AssistChip(onClick = { if (configured) agent.send(q, tabs) }, label = { Text(q) }) }
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f, fill = false), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(agent.messages.size) { i -> Bubble(agent.messages[i]) }
+                }
+            }
+
+            agent.confirm?.let { c ->
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(14.dp)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(c.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { agent.answer(true) }) { Text(stringResource(R.string.ai_allow)) }
+                        TextButton(onClick = { agent.answer(false) }) { Text(stringResource(R.string.ai_deny)) }
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text(stringResource(R.string.ai_input_hint)) },
+                    maxLines = 3,
+                    enabled = !agent.running && configured,
+                )
+                if (agent.running) {
+                    TextButton(onClick = { agent.stop() }) { Text(stringResource(R.string.ai_stop)) }
+                } else {
+                    TextButton(
+                        onClick = {
+                            agent.send(input, tabs)
+                            input = ""
+                        },
+                        enabled = configured && input.isNotBlank(),
+                    ) { Text(stringResource(R.string.ai_send)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(m: ChatMsg) {
+    val cs = MaterialTheme.colorScheme
+    val user = m.role == Role.USER
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+        when (m.role) {
+            Role.ACTION -> Text(
+                "→ " + m.text,
+                style = MaterialTheme.typography.labelMedium,
+                fontStyle = FontStyle.Italic,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            else -> {
+                val bg = when (m.role) {
+                    Role.USER -> cs.primaryContainer
+                    Role.ERROR -> cs.errorContainer
+                    else -> cs.surfaceVariant
+                }
+                val fg = when (m.role) {
+                    Role.USER -> cs.onPrimaryContainer
+                    Role.ERROR -> cs.onErrorContainer
+                    else -> cs.onSurfaceVariant
+                }
+                Text(
+                    m.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = fg,
+                    modifier = Modifier
+                        .background(bg, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
