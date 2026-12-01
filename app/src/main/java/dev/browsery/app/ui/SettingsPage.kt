@@ -130,6 +130,8 @@ fun SettingsPage(settings: AppSettings, db: AppDatabase, downloads: DownloadMana
             )
         }
 
+        AiSettingsCard()
+
         SettingsCard(stringResource(R.string.settings_data), note = stringResource(R.string.clear_note)) {
             SettingsAction(stringResource(R.string.clear_history)) { pending = Pending.History }
             SettingsDivider()
