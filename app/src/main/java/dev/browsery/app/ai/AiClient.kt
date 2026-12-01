@@ -9,24 +9,46 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-class AiException(message: String) : Exception(message)
+/** [retryable]: gangguan sementara (jaringan, 429, 5xx). [badRequest]: HTTP 400/422 (mis. parameter tidak dikenal). */
+class AiException(message: String, val retryable: Boolean = false, val badRequest: Boolean = false) : Exception(message)
 
-/** Klien API kompatibel OpenAI (POST /chat/completions). Kunci API hanya dikirim sebagai header Authorization. */
+/**
+ * Klien API kompatibel OpenAI (POST /chat/completions). Kunci API hanya dikirim sebagai header Authorization.
+ * Mode cepat: menambahkan max_tokens dan reasoning_effort=none (mematikan "berpikir" pada model yang mendukung).
+ * Bila server menolaknya (HTTP 400/422), permintaan diulang tanpa tambahan itu dan model tersebut diingat.
+ */
 class AiClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
 
+    private val plain = HashSet<String>()
+
     /** Blocking; panggil dari thread latar. [messages] = pasangan (role, content). */
     fun chat(endpoint: String, key: String, model: String, messages: List<Pair<String, String>>): String {
+        val id = "$endpoint|$model"
+        val fast = id !in plain
+        try {
+            return call(endpoint, key, model, messages, fast)
+        } catch (e: AiException) {
+            if (fast && e.badRequest) {
+                plain.add(id)
+                return call(endpoint, key, model, messages, false)
+            }
+            throw e
+        }
+    }
+
+    private fun call(endpoint: String, key: String, model: String, messages: List<Pair<String, String>>, fast: Boolean): String {
         val arr = JSONArray()
         messages.forEach { (r, c) -> arr.put(JSONObject().put("role", r).put("content", c)) }
-        val body = JSONObject().put("model", model).put("temperature", 0.2).put("messages", arr).toString()
-        val rb = Request.Builder().url(endpoint).post(body.toRequestBody("application/json".toMediaType()))
+        val b = JSONObject().put("model", model).put("temperature", 0.2).put("messages", arr)
+        if (fast) b.put("max_tokens", 700).put("reasoning_effort", "none")
+        val rb = Request.Builder().url(endpoint).post(b.toString().toRequestBody("application/json".toMediaType()))
         if (key.isNotBlank()) rb.header("Authorization", "Bearer $key")
         var text = ""
         var code = 0
@@ -36,7 +58,7 @@ class AiClient {
                 text = r.body?.string().orEmpty()
             }
         } catch (e: IOException) {
-            throw AiException("Koneksi ke server AI gagal (" + e.javaClass.simpleName + "). Periksa internet dan URL.")
+            throw AiException("Koneksi ke server AI gagal (" + e.javaClass.simpleName + "). Periksa internet dan URL.", retryable = true)
         } catch (e: IllegalArgumentException) {
             throw AiException("URL API tidak valid.")
         }
@@ -48,7 +70,11 @@ class AiClient {
             }
             if (msg.isBlank()) msg = text.take(200)
             if (key.isNotBlank()) msg = msg.replace(key, "***")
-            throw AiException("Server AI menolak (HTTP $code): $msg")
+            throw AiException(
+                "Server AI menolak (HTTP $code): $msg",
+                retryable = code == 429 || code >= 500,
+                badRequest = code == 400 || code == 422,
+            )
         }
         val content = try {
             JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").get("content")

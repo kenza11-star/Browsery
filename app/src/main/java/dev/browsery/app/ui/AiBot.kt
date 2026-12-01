@@ -2,6 +2,10 @@ package dev.browsery.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -85,6 +92,10 @@ fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, onOpenSettings: () -> Unit)
     }
 
     var open by remember { mutableStateOf(false) }
+    // Permintaan izin harus selalu terlihat, meski panel sempat ditutup.
+    LaunchedEffect(agent.confirm) {
+        if (agent.confirm != null) open = true
+    }
     val botSize = 56.dp
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -107,7 +118,7 @@ fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, onOpenSettings: () -> Unit)
         Box(
             Modifier
                 .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
-                .shadow(10.dp, CircleShape)
+                .shadow(10.dp, CircleShape, clip = false)
                 .pointerInput(Unit) { detectTapGestures(onTap = { open = !open }) }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
@@ -121,6 +132,32 @@ fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, onOpenSettings: () -> Unit)
                 },
         ) {
             BotFace(botSize, running = agent.running)
+        }
+
+        // Saat panel ditutup dan AI masih bekerja: pil status + tombol Stop (halaman tetap terlihat penuh).
+        if (!open && agent.running) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 84.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { open = true },
+                shape = RoundedCornerShape(50),
+                color = Color(0xE60A0A10),
+                shadowElevation = 10.dp,
+            ) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        agent.status.ifBlank { "..." },
+                        color = Color(0xFFEAF7FF),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TextButton(onClick = { agent.stop() }) { Text(stringResource(R.string.ai_stop), color = Color(0xFFFF8A8A)) }
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -140,7 +177,7 @@ fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, onOpenSettings: () -> Unit)
     }
 }
 
-/** Wajah bot: lingkaran hitam, dua mata putih kebiruan yang berkedip; saat bekerja mata menoleh kiri-kanan. */
+/** Wajah bot: lingkaran hitam, dua mata bercahaya yang berkedip; saat bekerja mata menoleh dan cincin denyut menyala. */
 @Composable
 fun BotFace(size: Dp, running: Boolean, modifier: Modifier = Modifier) {
     val blink = remember { Animatable(1f) }
@@ -162,8 +199,17 @@ fun BotFace(size: Dp, running: Boolean, modifier: Modifier = Modifier) {
             look.animateTo(0f, tween(250))
         }
     }
+    val pulse = if (running) {
+        val t = rememberInfiniteTransition(label = "pulse")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "ring").value
+    } else {
+        0f
+    }
     Canvas(modifier.size(size)) {
         val r = this.size.minDimension / 2f
+        if (running) {
+            drawCircle(Color(0xFF7CD4FF).copy(alpha = (1f - pulse) * 0.75f), radius = r * (1f + 0.45f * pulse), style = Stroke(width = r * 0.08f))
+        }
         drawCircle(
             Brush.radialGradient(
                 listOf(Color(0xFF2B2B33), Color(0xFF070709)),
