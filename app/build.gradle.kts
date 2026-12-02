@@ -62,7 +62,15 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = false
+        // Diagnostik: cetak temuan lint ke log CI (baris "Error: ..." ikut dianotasi).
+        textReport = true
+        textOutput = file("stdout")
     }
+}
+
+// Diagnostik sementara: kosongkan peringatan Kotlin lama agar kuota anotasi CI memuat temuan lint.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    compilerOptions.freeCompilerArgs.add("-nowarn")
 }
 
 dependencies {
