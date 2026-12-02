@@ -4,6 +4,8 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val lintDiag = layout.buildDirectory.file("lint-diag.txt")
+
 android {
     namespace = "dev.browsery.app"
     // Dependency Compose 1.12.x mensyaratkan compile terhadap API 37. targetSdk tetap 36.
@@ -60,17 +62,33 @@ android {
     }
 
     lint {
-        abortOnError = true
+        // Diagnostik sementara: laporan teks ke berkas; tugas di bawah menggagalkan build bila ada error.
+        abortOnError = false
         checkReleaseBuilds = false
-        // Diagnostik: cetak temuan lint ke log CI (baris "Error: ..." ikut dianotasi).
         textReport = true
-        textOutput = file("stdout")
+        textOutput = lintDiag.get().asFile
     }
 }
 
 // Diagnostik sementara: kosongkan peringatan Kotlin lama agar kuota anotasi CI memuat temuan lint.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions.freeCompilerArgs.add("-nowarn")
+}
+
+// Diagnostik sementara: gagalkan lintDebug dengan ringkasan singkat temuan error.
+tasks.matching { it.name == "lintDebug" }.configureEach {
+    doLast {
+        val f = lintDiag.get().asFile
+        if (f.exists()) {
+            val errs = f.readLines().filter { it.contains(": Error:") }
+            if (errs.isNotEmpty()) {
+                throw GradleException(
+                    "LINT " + errs.size + " error:\n" +
+                        errs.take(6).joinToString("\n") { it.replace(Regex("^.*/app/src/"), "").take(300) },
+                )
+            }
+        }
+    }
 }
 
 dependencies {
