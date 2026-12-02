@@ -1,5 +1,12 @@
 package dev.browsery.app.ui
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Build
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -130,11 +137,19 @@ fun AiBotOverlay(app: BrowseryApp, tabs: TabManager, page: Page, onPage: (Page) 
             },
         )
     }
+    // Izin notifikasi untuk pantauan halaman (Android 13+), diminta setelah pengguna mengizinkan pantauan.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(agent.notifPermissionNeeded) {
+        if (agent.notifPermissionNeeded) {
+            agent.permissionHandled()
+            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     var open by remember { mutableStateOf(false) }
-    // Permintaan izin harus selalu terlihat, meski panel sempat ditutup.
-    LaunchedEffect(agent.confirm) {
-        if (agent.confirm != null) open = true
+    // Permintaan izin dan pertanyaan bot harus selalu terlihat, meski panel sempat ditutup.
+    LaunchedEffect(agent.confirm, agent.question) {
+        if (agent.confirm != null || agent.question != null) open = true
     }
     val botSize = 56.dp
 
@@ -384,10 +399,33 @@ private fun BotPanel(app: BrowseryApp, tabs: TabManager, maxPanelHeight: Dp, onC
     val ai = app.ai
     val agent = app.agent
     var input by remember { mutableStateOf("") }
+    var showMem by remember { mutableStateOf(false) }
     val configured = AiProtocol.endpoint(ai.baseUrl) != null && ai.model.isNotBlank()
+    val asking = agent.question != null
+    val canType = configured && (!agent.running || asking)
     val listState = rememberLazyListState()
     LaunchedEffect(agent.messages.size, agent.running) {
         if (agent.messages.isNotEmpty()) listState.animateScrollToItem(agent.messages.size - 1)
+    }
+    // Input suara lewat layanan pengenalan suara perangkat (Google/produsen); hasilnya langsung dikirim sebagai perintah/jawaban.
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val t = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!t.isNullOrBlank() && configured) {
+            if (agent.question != null) agent.reply(t) else agent.send(t, tabs)
+        }
+    }
+    fun startVoice() {
+        try {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan perintah")
+                },
+            )
+        } catch (e: ActivityNotFoundException) {
+            agent.note("Pengenalan suara tidak tersedia di perangkat ini.")
+        }
     }
 
     Surface(
@@ -405,7 +443,8 @@ private fun BotPanel(app: BrowseryApp, tabs: TabManager, maxPanelHeight: Dp, onC
                     val sub = if (agent.running) agent.status else ai.model.ifBlank { stringResource(R.string.ai_not_set) }
                     Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
-                if (agent.messages.isNotEmpty() && !agent.running) {
+                TextButton(onClick = { showMem = !showMem }) { Text(if (showMem) "Chat" else "Memori") }
+                if (agent.messages.isNotEmpty() && !agent.running && !showMem) {
                     TextButton(onClick = { agent.clear() }) { Text(stringResource(R.string.ai_clear)) }
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.ai_close)) }
@@ -416,7 +455,9 @@ private fun BotPanel(app: BrowseryApp, tabs: TabManager, maxPanelHeight: Dp, onC
                 TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.ai_open_settings)) }
             }
 
-            if (agent.messages.isEmpty() && !agent.running) {
+            if (showMem) {
+                MemoryPanel(app, Modifier.weight(1f, fill = false))
+            } else if (agent.messages.isEmpty() && !agent.running) {
                 Text(stringResource(R.string.ai_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val quick = listOf(R.string.ai_q_analyze, R.string.ai_q_summary, R.string.ai_q_scroll).map { stringResource(it) }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -441,25 +482,28 @@ private fun BotPanel(app: BrowseryApp, tabs: TabManager, maxPanelHeight: Dp, onC
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text(stringResource(R.string.ai_input_hint)) },
-                    maxLines = 3,
-                    enabled = !agent.running && configured,
-                )
-                if (agent.running) {
-                    TextButton(onClick = { agent.stop() }) { Text(stringResource(R.string.ai_stop)) }
-                } else {
-                    TextButton(
-                        onClick = {
-                            agent.send(input, tabs)
-                            input = ""
-                        },
-                        enabled = configured && input.isNotBlank(),
-                    ) { Text(stringResource(R.string.ai_send)) }
+            if (!showMem) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(if (asking) "Jawab pertanyaan bot" else stringResource(R.string.ai_input_hint)) },
+                        maxLines = 3,
+                        enabled = canType,
+                    )
+                    TextButton(onClick = { startVoice() }, enabled = canType) { Text("🎙") }
+                    if (agent.running && !asking) {
+                        TextButton(onClick = { agent.stop() }) { Text(stringResource(R.string.ai_stop)) }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                if (asking) agent.reply(input) else agent.send(input, tabs)
+                                input = ""
+                            },
+                            enabled = canType && input.isNotBlank(),
+                        ) { Text(stringResource(R.string.ai_send)) }
+                    }
                 }
             }
         }
