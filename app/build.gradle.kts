@@ -82,6 +82,9 @@ dependencies {
     // Pengaturan.
     implementation("androidx.datastore:datastore-preferences:1.1.7")
 
+    // Pantauan halaman berkala (asisten AI).
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+
     // Mesin unduhan: HTTP/1.1 dipaksa agar tiap koneksi paralel benar-benar koneksi TCP sendiri.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 

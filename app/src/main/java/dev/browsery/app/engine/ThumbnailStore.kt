@@ -1,12 +1,14 @@
 package dev.browsery.app.engine
 
 import android.graphics.Bitmap
+import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import org.mozilla.geckoview.GeckoSession
@@ -97,6 +99,50 @@ object ThumbnailStore {
             )
         } catch (e: Exception) {
             // thumbnail hanya hiasan; kegagalan tidak boleh mengganggu navigasi
+        }
+    }
+
+    /**
+     * Tangkapan layar halaman aktif sebagai JPEG base64 (lebar [maxW]) untuk asisten AI bermodel vision. Hanya di memori.
+     * [onResult] dipanggil TEPAT SATU KALI (null bila gagal/tidak ada halaman). Panggil dari thread utama.
+     */
+    fun captureJpegBase64(maxW: Int, onResult: (String?) -> Unit) {
+        var done = false
+        fun finish(s: String?) {
+            if (!done) {
+                done = true
+                onResult(s)
+            }
+        }
+        val v = viewRef?.get()
+        if (v == null || !v.isAttachedToWindow || v.width <= 0 || v.height <= 0) {
+            finish(null)
+            return
+        }
+        try {
+            v.capturePixels().accept(
+                { bmp ->
+                    var out: String? = null
+                    try {
+                        if (bmp != null && bmp.width > 0 && bmp.height > 0) {
+                            val w = minOf(maxW, bmp.width)
+                            val h = (bmp.height * (w.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
+                            val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+                            val bos = ByteArrayOutputStream()
+                            small.compress(Bitmap.CompressFormat.JPEG, 60, bos)
+                            out = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                            if (small !== bmp) small.recycle()
+                            bmp.recycle()
+                        }
+                    } catch (e: Exception) {
+                        out = null
+                    }
+                    finish(out)
+                },
+                { _ -> finish(null) },
+            )
+        } catch (e: Exception) {
+            finish(null)
         }
     }
 }
