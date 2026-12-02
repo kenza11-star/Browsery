@@ -259,9 +259,9 @@ fun GlassAppRoot(
         }
         // Dialog izin ekstensi: selalu tersedia agar setiap permintaan dari engine punya jawaban pengguna.
         ExtensionPromptHost(extensions)
-        // Bot AI mengambang (hanya di halaman browser, bila diaktifkan di Pengaturan).
-        if (page == Page.Browser && (ctx.applicationContext as BrowseryApp).ai.enabled) {
-            AiBotOverlay(ctx.applicationContext as BrowseryApp, tabs, onOpenSettings = { page = Page.Settings })
+        // Bot AI mengambang di semua halaman aplikasi (agar tetap bisa dihentikan saat agen membuka halaman lain).
+        if ((ctx.applicationContext as BrowseryApp).ai.enabled) {
+            AiBotOverlay(ctx.applicationContext as BrowseryApp, tabs, page, onPage = { page = it })
         }
     }
 }
