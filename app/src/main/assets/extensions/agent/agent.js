@@ -534,6 +534,17 @@
     return { ok: true, paused: v.paused, muted: v.muted, t: Math.round(v.currentTime), dur: isFinite(v.duration) ? Math.round(v.duration) : 0 };
   }
 
+  // Baca teks halaman panjang secara bertahap (6000 karakter per panggilan). Kolom sandi/kartu tidak termasuk innerText.
+  async function read(offset) {
+    cursorShow();
+    showTip("Membaca teks halaman…", true);
+    var t = ((document.body && document.body.innerText) || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");
+    var o = clamp(num(offset, 0), 0, t.length);
+    await sleep(250);
+    armSafety();
+    return { ok: true, offset: Math.round(o), total: t.length, text: t.slice(o, o + 6000) };
+  }
+
   function reply(m, res) {
     res = res || { ok: false, error: "Tidak ada hasil." };
     res.id = m.id;
@@ -551,6 +562,7 @@
       else if (m.cmd === "draw") p = draw(m.strokes);
       else if (m.cmd === "key") p = key(m.key);
       else if (m.cmd === "media") p = media(m.op, m.value);
+      else if (m.cmd === "read") p = read(m.offset);
       else if (m.cmd === "hide") { hide(); p = { ok: true }; }
       else p = { ok: false, error: "Perintah tidak dikenal." };
     } catch (e) {
