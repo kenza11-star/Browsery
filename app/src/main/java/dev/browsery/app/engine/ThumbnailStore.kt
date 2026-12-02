@@ -1,6 +1,8 @@
 package dev.browsery.app.engine
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,14 +106,18 @@ object ThumbnailStore {
 
     /**
      * Tangkapan layar halaman aktif sebagai JPEG base64 (lebar [maxW]) untuk asisten AI bermodel vision. Hanya di memori.
-     * [onResult] dipanggil TEPAT SATU KALI (null bila gagal/tidak ada halaman). Panggil dari thread utama.
+     * [onResult] dipanggil TEPAT SATU KALI di thread utama (null bila gagal/tidak ada halaman). Panggil dari thread utama.
+     * Kompresi JPEG dikerjakan di thread latar.
      */
     fun captureJpegBase64(maxW: Int, onResult: (String?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
         var done = false
         fun finish(s: String?) {
-            if (!done) {
-                done = true
-                onResult(s)
+            main.post {
+                if (!done) {
+                    done = true
+                    onResult(s)
+                }
             }
         }
         val v = viewRef?.get()
@@ -122,22 +128,24 @@ object ThumbnailStore {
         try {
             v.capturePixels().accept(
                 { bmp ->
-                    var out: String? = null
-                    try {
-                        if (bmp != null && bmp.width > 0 && bmp.height > 0) {
-                            val w = minOf(maxW, bmp.width)
-                            val h = (bmp.height * (w.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
-                            val small = Bitmap.createScaledBitmap(bmp, w, h, true)
-                            val bos = ByteArrayOutputStream()
-                            small.compress(Bitmap.CompressFormat.JPEG, 60, bos)
-                            out = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-                            if (small !== bmp) small.recycle()
-                            bmp.recycle()
-                        }
-                    } catch (e: Exception) {
-                        out = null
+                    if (bmp == null || bmp.width <= 0 || bmp.height <= 0) {
+                        finish(null)
+                    } else {
+                        Thread {
+                            var out: String? = null
+                            try {
+                                val w = minOf(maxW, bmp.width)
+                                val h = (bmp.height * (w.toFloat() / bmp.width)).toInt().coerceAtLeast(1)
+                                val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+                                val bos = ByteArrayOutputStream()
+                                small.compress(Bitmap.CompressFormat.JPEG, 60, bos)
+                                out = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                            } catch (e: Exception) {
+                                out = null
+                            }
+                            finish(out)
+                        }.start()
                     }
-                    finish(out)
                 },
                 { _ -> finish(null) },
             )

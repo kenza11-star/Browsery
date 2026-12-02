@@ -60,37 +60,8 @@ android {
     }
 
     lint {
-        // Diagnostik sementara: tugas di bawah menggagalkan build bila ada error.
-        abortOnError = false
+        abortOnError = true
         checkReleaseBuilds = false
-        xmlReport = true
-    }
-}
-
-// Diagnostik sementara: kosongkan peringatan Kotlin lama agar kuota anotasi CI memuat temuan lint.
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    compilerOptions.freeCompilerArgs.add("-nowarn")
-}
-
-// Diagnostik sementara: gagalkan lintDebug dengan ringkasan singkat temuan error.
-tasks.matching { it.name == "lintDebug" }.configureEach {
-    doLast {
-        val dir = layout.buildDirectory.get().asFile
-        val xml = File(dir, "reports/lint-results-debug.xml")
-        if (!xml.exists()) {
-            throw GradleException("LINT no xml; reports=" + File(dir, "reports").list()?.joinToString(","))
-        }
-        val t = xml.readText()
-        val issues = Regex("(?s)<issue\\s[^>]*?severity=\"(Error|Fatal)\"[^>]*>.*?</issue>").findAll(t).map { it.value }.toList()
-        if (issues.isNotEmpty()) {
-            val lines = issues.take(6).map { b ->
-                val id = Regex("id=\"([^\"]*)\"").find(b)?.groupValues?.get(1)
-                val msg = Regex("message=\"([^\"]*)\"").find(b)?.groupValues?.get(1)?.take(110)
-                val loc = Regex("file=\"([^\"]*)\"[^>]*?line=\"(\\d+)\"").find(b)
-                id + " " + loc?.groupValues?.get(1)?.substringAfterLast("/") + ":" + loc?.groupValues?.get(2) + " " + msg
-            }
-            throw GradleException("LINT " + issues.size + "\n" + lines.joinToString("\n"))
-        }
     }
 }
 
