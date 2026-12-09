@@ -95,6 +95,7 @@ import dev.browsery.app.data.BookmarkEntity
 import dev.browsery.app.download.DownloadManager
 import dev.browsery.app.engine.GeckoHost
 import dev.browsery.app.extensions.ExtensionManager
+import dev.browsery.app.floating.FloatService
 import dev.browsery.app.settings.AppSettings
 import kotlinx.coroutines.launch
 
@@ -224,6 +225,10 @@ fun BrowserPage(tabs: TabManager, db: AppDatabase, settings: AppSettings, bottom
                 }
             },
             onImmersive = { immersive = true },
+            onFloat = {
+                // Tab privat tidak dibawa ke jendela mengambang (jendela memakai sesi biasa).
+                FloatService.open(ctx, if (canBookmark && !isPrivate) url else null)
+            },
             go = go,
         )
         ProgressAndMessage(st, isHome, controller)
@@ -436,6 +441,7 @@ private fun AddressRow(
     onFind: () -> Unit,
     onDesktop: () -> Unit,
     onImmersive: () -> Unit,
+    onFloat: () -> Unit,
     go: (Page) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -609,6 +615,7 @@ private fun AddressRow(
                     null,
                     canBookmark,
                 ) { menu = false; onDesktop() }
+                MenuRow("Jendela mengambang", null) { menu = false; onFloat() }
                 MenuRow(stringResource(R.string.menu_authenticator), Icons.Filled.Lock) { menu = false; go(Page.Authenticator) }
                 MenuRow(stringResource(R.string.menu_fullscreen), null) { menu = false; onImmersive() }
                 HorizontalDivider()
