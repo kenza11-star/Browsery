@@ -155,17 +155,17 @@ internal class FloatGrip(ctx: Context) : View(ctx) {
 
 /**
  * Satu jendela browser mengambang di atas aplikasi lain (WindowManager, izin "Tampil di atas aplikasi lain").
- * Memiliki BrowserController/GeckoSession sendiri (tab biasa, bukan privat; tidak masuk riwayat). Geser lewat bilah
- * judul, ubah ukuran lewat strip bawah; GeckoView otomatis menata ulang halaman mengikuti ukuran jendela.
- * Jendela baru menerima fokus keyboard saat disentuh; sentuhan di luar mengembalikan fokus ke aplikasi di belakangnya.
+ * Menampilkan sesi sebuah TAB milik TabManager ([tabId]); menutup jendela hanya melepas tampilan, tabnya tetap ada di
+ * Browsery. Geser lewat bilah judul, ubah ukuran lewat strip bawah; GeckoView otomatis menata ulang halaman mengikuti
+ * ukuran jendela. Jendela menerima fokus keyboard saat disentuh; sentuhan di luar mengembalikan fokus ke aplikasi lain.
  */
 class FloatWindow(
     private val ctx: Context,
     private val wm: WindowManager,
     val controller: BrowserController,
+    val tabId: String,
     start: Box,
     private val host: Host,
-    url: String?,
 ) {
     interface Host {
         fun onClose(w: FloatWindow)
@@ -382,7 +382,6 @@ class FloatWindow(
         root.scaleY = 0.92f
         wm.addView(root, lp)
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
-        controller.submit(url?.takeIf { it.isNotBlank() } ?: "about:blank")
         handler.post(ticker)
     }
 
@@ -481,7 +480,7 @@ class FloatWindow(
         if (!closed) imm()?.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
     }
 
-    /** Fokus keyboard hanya saat jendela disentuh; sentuhan di luar mengembalikan fokus ke aplikasi di belakang. */
+    /** Fokus keyboard hanya saat jendela disentuh; sentuhan di luar mengembalikan fokus ke aplikasi di belakangnya. */
     private fun setWindowFocusable(on: Boolean) {
         if (windowFocusable == on || closed) return
         windowFocusable = on
@@ -596,6 +595,7 @@ class FloatWindow(
         }
     }
 
+    /** Melepas tampilan jendela. Sesi/tab TIDAK ditutup: tab tetap ada di Browsery. */
     fun close() {
         if (closed) return
         closed = true
@@ -607,7 +607,6 @@ class FloatWindow(
         } catch (e: Exception) {
             // sudah dilepas
         }
-        controller.close()
         root.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(140).withEndAction {
             try {
                 wm.removeView(root)
