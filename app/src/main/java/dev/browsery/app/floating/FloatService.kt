@@ -27,6 +27,7 @@ class FloatService : Service(), FloatWindow.Host {
     private val windows = ArrayList<FloatWindow>()
     private lateinit var wm: WindowManager
     private lateinit var tabs: TabManager
+    private lateinit var prefs: FloatPrefs
     private var userAdjusted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -35,6 +36,7 @@ class FloatService : Service(), FloatWindow.Host {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         tabs = (application as BrowseryApp).tabs
+        prefs = FloatPrefs(this)
         tabs.dockListener = { id -> dock(id) }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Jendela mengambang", NotificationManager.IMPORTANCE_LOW))
@@ -48,7 +50,7 @@ class FloatService : Service(), FloatWindow.Host {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_OPEN -> open(intent.getStringExtra(EXTRA_URL))
+            ACTION_OPEN -> open(intent.getStringExtra(EXTRA_URL), intent.getStringExtra(EXTRA_TAB))
             ACTION_TILE -> tile()
             ACTION_CLOSE_ALL -> closeAll()
         }
@@ -66,7 +68,7 @@ class FloatService : Service(), FloatWindow.Host {
         super.onDestroy()
     }
 
-    private fun open(url: String?) {
+    private fun open(url: String?, tabId: String?) {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Izin \"Tampil di atas aplikasi lain\" belum diberikan.", Toast.LENGTH_LONG).show()
             return
@@ -75,13 +77,28 @@ class FloatService : Service(), FloatWindow.Host {
             Toast.makeText(this, "Maksimal ${FloatMath.MAX_WINDOWS} jendela mengambang.", Toast.LENGTH_SHORT).show()
             return
         }
+        if (tabId != null && windows.any { it.tabId == tabId }) {
+            Toast.makeText(this, "Tab ini sudah mengambang.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val opened = if (tabId != null) tabs.floatTab(tabId) else tabs.openFloatTab(url)
+        if (opened == null) {
+            Toast.makeText(this, "Tab ini tidak bisa dijadikan jendela mengambang.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val (id, controller) = opened
         val dm = resources.displayMetrics
         val top = statusBar()
         val step = (24 * dm.density).toInt()
-        val start = FloatMath.cascade(windows.size, dm.widthPixels, dm.heightPixels, top, step)
-        val (id, controller) = tabs.openFloatTab(url)
-        val w = FloatWindow(this, wm, controller, id, start, this)
-        windows.add(w)
+        val slot = (0 until FloatMath.MAX_WINDOWS).first { s -> windows.none { it.slot == s } }
+        val saved = prefs.box(slot)
+        val start = if (saved != null) {
+            userAdjusted = true
+            FloatMath.clampBox(saved, dm.widthPixels, dm.heightPixels, (FloatWindow.MIN_W * dm.density).toInt(), (FloatWindow.MIN_H * dm.density).toInt())
+        } else {
+            FloatMath.cascade(windows.size, dm.widthPixels, dm.heightPixels, top, step)
+        }
+        windows.add(FloatWindow(this, wm, controller, id, slot, start, this, prefs))
         // Selama belum diatur manual, susun otomatis agar semua jendela memenuhi layar tanpa tumpang tindih.
         if (!userAdjusted && windows.size >= 2) tile()
     }
@@ -94,8 +111,9 @@ class FloatService : Service(), FloatWindow.Host {
     private fun tile() {
         val dm = resources.displayMetrics
         val gap = (4 * dm.density).toInt()
-        val boxes = FloatMath.tile(windows.size, dm.widthPixels, dm.heightPixels, gap, statusBar())
-        windows.forEachIndexed { i, w -> boxes.getOrNull(i)?.let { w.setBox(it) } }
+        val vis = windows.filter { !it.isMinimized }
+        val boxes = FloatMath.tile(vis.size, dm.widthPixels, dm.heightPixels, gap, statusBar())
+        vis.forEachIndexed { i, w -> boxes.getOrNull(i)?.let { w.setBox(it) } }
         userAdjusted = false
     }
 
@@ -121,6 +139,15 @@ class FloatService : Service(), FloatWindow.Host {
         } else {
             if (!userAdjusted) tile()
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID, buildNotification())
+        }
+    }
+
+    /** Kembalikan tab ke Browsery: jendela ditutup, tab dipilih, lalu aplikasi dibuka. */
+    override fun onDock(w: FloatWindow) {
+        tabs.select(w.tabId)
+        if (windows.contains(w)) onClose(w)
+        packageManager.getLaunchIntentForPackage(packageName)?.let {
+            startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -159,12 +186,13 @@ class FloatService : Service(), FloatWindow.Host {
         const val ACTION_TILE = "dev.browsery.app.float.TILE"
         const val ACTION_CLOSE_ALL = "dev.browsery.app.float.CLOSE_ALL"
         const val EXTRA_URL = "url"
+        const val EXTRA_TAB = "tab"
 
         /**
-         * Membuka satu jendela mengambang (sebagai tab baru). Bila izin "Tampil di atas aplikasi lain" belum ada, membuka
-         * layar izin sistem dan mengembalikan false (ketuk menu lagi setelah mengizinkan).
+         * Membuka satu jendela mengambang: tab baru dengan [url], atau (bila [tabId] diisi) tab yang sudah ada.
+         * Bila izin "Tampil di atas aplikasi lain" belum ada, membuka layar izin sistem dan mengembalikan false.
          */
-        fun open(ctx: Context, url: String?): Boolean {
+        fun open(ctx: Context, url: String?, tabId: String? = null): Boolean {
             if (!Settings.canDrawOverlays(ctx)) {
                 Toast.makeText(
                     ctx,
@@ -177,7 +205,9 @@ class FloatService : Service(), FloatWindow.Host {
                 )
                 return false
             }
-            ctx.startForegroundService(Intent(ctx, FloatService::class.java).setAction(ACTION_OPEN).putExtra(EXTRA_URL, url))
+            ctx.startForegroundService(
+                Intent(ctx, FloatService::class.java).setAction(ACTION_OPEN).putExtra(EXTRA_URL, url).putExtra(EXTRA_TAB, tabId),
+            )
             return true
         }
     }

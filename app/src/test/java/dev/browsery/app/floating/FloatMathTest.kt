@@ -45,4 +45,23 @@ class FloatMathTest {
             assertTrue(inside(FloatMath.cascade(i, 1080, 2400, 80, 60), 1080, 2400))
         }
     }
+
+    @Test fun bubbleSticksToNearestEdgeAndStaysOnScreen() {
+        val left = FloatMath.bubbleBox(Box(100, 500, 400, 600), 1080, 2400, 160, 24, 80)
+        assertEquals(24, left.x)
+        assertEquals(160, left.w)
+        val right = FloatMath.bubbleBox(Box(600, 500, 400, 600), 1080, 2400, 160, 24, 80)
+        assertEquals(1080 - 160 - 24, right.x)
+        val low = FloatMath.bubbleBox(Box(0, 2350, 300, 300), 1080, 2400, 160, 24, 80)
+        assertTrue(inside(low, 1080, 2400))
+        val high = FloatMath.bubbleBox(Box(0, -40, 300, 300), 1080, 2400, 160, 24, 80)
+        assertEquals(80, high.y)
+    }
+
+    @Test fun snapBubbleKeepsSize() {
+        val s = FloatMath.snapBubble(Box(500, 900, 160, 160), 1080, 2400, 24, 80)
+        assertEquals(160, s.w)
+        assertEquals(160, s.h)
+        assertTrue(inside(s, 1080, 2400))
+    }
 }

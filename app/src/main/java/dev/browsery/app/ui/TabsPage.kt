@@ -1,11 +1,15 @@
 package dev.browsery.app.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -43,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import dev.browsery.app.R
 import dev.browsery.app.browser.TabManager
 import dev.browsery.app.engine.ThumbnailStore
+import dev.browsery.app.floating.FloatService
 
 /** Pengalih tab kaca: grid dua kolom, gambar mini halaman nyata (bila ada), pencarian, tab biasa/privat. */
 @Composable
 fun TabsPage(tabs: TabManager, onClose: () -> Unit) {
+    val ctx = LocalContext.current
     val s = tabs.state
     var showPrivate by remember { mutableStateOf(s.active?.isPrivate == true) }
     var query by remember { mutableStateOf("") }
@@ -128,6 +134,7 @@ fun TabsPage(tabs: TabManager, onClose: () -> Unit) {
             ) {
                 items(visible, key = { it.id }) { rec ->
                     val isActive = rec.id == s.activeId
+                    val floating = tabs.isFloating(rec.id)
                     val title = tabs.displayTitle(rec).ifBlank { stringResource(R.string.new_tab_title) }
                     val url = tabs.displayUrl(rec)
                     val thumb = if (thumbVersion >= 0) ThumbnailStore.get(tabs.controllerOf(rec.id)?.session) else null
@@ -150,6 +157,31 @@ fun TabsPage(tabs: TabManager, onClose: () -> Unit) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (floating) {
+                                Text(
+                                    text = "Mengambang",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            } else if (!rec.isPrivate) {
+                                Text(
+                                    text = "Jendela",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                        .clickable { FloatService.open(ctx, null, rec.id) }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(2.dp))
                             IconButton(onClick = { tabs.closeTab(rec.id) }, modifier = Modifier.size(36.dp)) {
                                 Icon(Icons.Filled.Close, stringResource(R.string.close_tab), modifier = Modifier.size(18.dp))
                             }

@@ -60,4 +60,15 @@ object FloatMath {
         val y = (top + step + index * step).coerceAtMost(sh - h)
         return Box(x, y, w, h)
     }
+
+    /** Gelembung (jendela diciutkan) berukuran [size], menempel ke tepi kiri/kanan terdekat dari titik tengah [from]. */
+    fun bubbleBox(from: Box, sw: Int, sh: Int, size: Int, margin: Int, top: Int): Box {
+        val cx = from.x + from.w / 2
+        val x = if (cx < sw / 2) margin else sw - size - margin
+        val y = from.y.coerceIn(top, maxOf(top, sh - size - margin))
+        return Box(x, y, size, size)
+    }
+
+    /** Menempelkan gelembung [b] ke tepi terdekat setelah digeser. */
+    fun snapBubble(b: Box, sw: Int, sh: Int, margin: Int, top: Int): Box = bubbleBox(b, sw, sh, b.w, margin, top)
 }

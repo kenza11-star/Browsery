@@ -36,7 +36,9 @@ class TabManager(context: Context, private val db: AppDatabase) {
         private set
 
     private val controllers = mutableStateMapOf<String, BrowserController>()
-    private val pinned = HashSet<String>()
+
+    /** Tab yang sedang mengambang (observable agar daftar tab bisa menandainya). */
+    private val pinned = mutableStateMapOf<String, Boolean>()
 
     var onFullScreenChange: ((Boolean) -> Unit)? = null
 
@@ -51,6 +53,8 @@ class TabManager(context: Context, private val db: AppDatabase) {
     private var lastHistoryAt = 0L
 
     fun controllerOf(id: String): BrowserController? = controllers[id]
+
+    fun isFloating(id: String): Boolean = pinned.containsKey(id)
 
     fun displayUrl(rec: TabRecord): String = controllers[rec.id]?.state?.displayUrl ?: rec.url
 
@@ -73,7 +77,7 @@ class TabManager(context: Context, private val db: AppDatabase) {
                 s = TabOps.add(s, TabRecord(e.id, false, e.url, e.title), activate = e.isActive)
             }
             // Tab yang sedang mengambang tidak boleh hilang walau belum sempat tersimpan.
-            for (id in pinned) {
+            for (id in pinned.keys.toList()) {
                 if (s.tabs.none { it.id == id }) {
                     state.tabs.firstOrNull { it.id == id }?.let { s = TabOps.add(s, it, activate = false) }
                 }
@@ -107,15 +111,39 @@ class TabManager(context: Context, private val db: AppDatabase) {
         if (state.tabs.isEmpty()) newTab(false)
         val rec = TabRecord(UUID.randomUUID().toString(), false)
         state = TabOps.add(state, rec, activate = false)
-        pinned.add(rec.id)
+        pinned[rec.id] = true
         val c = createController(rec)
         c.submit(url?.takeIf { it.isNotBlank() } ?: "about:blank")
         scheduleSave()
         return rec.id to c
     }
 
+    /**
+     * Menjadikan tab yang sudah ada sebagai jendela mengambang. Tab privat ditolak (null). Bila tab itu sedang aktif
+     * di Browsery, Browsery berpindah ke tab lain (atau tab baru) agar satu sesi tidak tampil di dua tempat.
+     */
+    fun floatTab(id: String): Pair<String, BrowserController>? {
+        val rec = state.tabs.firstOrNull { it.id == id } ?: return null
+        if (rec.isPrivate) return null
+        val c = controllers[id] ?: createController(rec).also {
+            if (rec.url.isNotEmpty()) it.loadUrl(rec.url) else it.submit("about:blank")
+        }
+        pinned[id] = true
+        if (state.activeId == id) {
+            val other = state.tabs.firstOrNull { it.id != id && !pinned.containsKey(it.id) }
+            if (other != null) {
+                state = TabOps.select(state, other.id)
+                ensureLoaded(other.id)
+            } else {
+                newTab(false)
+            }
+        }
+        scheduleSave()
+        return id to c
+    }
+
     fun pin(id: String) {
-        pinned.add(id)
+        pinned[id] = true
     }
 
     fun unpin(id: String) {
@@ -173,7 +201,7 @@ class TabManager(context: Context, private val db: AppDatabase) {
         val it = controllers.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
-            if (e.key !in pinned) {
+            if (!pinned.containsKey(e.key)) {
                 e.value.close()
                 it.remove()
             }
@@ -211,7 +239,7 @@ class TabManager(context: Context, private val db: AppDatabase) {
         syncRecords()
         val active = state.activeId
         for (rec in state.tabs) {
-            if (rec.id != active && !rec.isPrivate && rec.id !in pinned) controllers.remove(rec.id)?.close()
+            if (rec.id != active && !rec.isPrivate && !pinned.containsKey(rec.id)) controllers.remove(rec.id)?.close()
         }
     }
 
@@ -219,7 +247,7 @@ class TabManager(context: Context, private val db: AppDatabase) {
     private fun enforceLimit(keep: String) {
         while (controllers.size > maxLoaded) {
             val victim = state.tabs.firstOrNull {
-                it.id != keep && !it.isPrivate && it.id !in pinned && controllers.containsKey(it.id)
+                it.id != keep && !it.isPrivate && !pinned.containsKey(it.id) && controllers.containsKey(it.id)
             } ?: return
             syncRecords()
             controllers.remove(victim.id)?.close()
