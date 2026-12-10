@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         auth = app.auth
         downloads.onFirstEnqueue = ::askNotificationPermission
         downloads.start()
-        tabs = TabManager(applicationContext, db)
+        tabs = app.tabs
         tabs.onFullScreenChange = ::applyFullScreen
         tabs.start()
         // Pasang ulang ekstensi yang pernah disetujui pengguna; kegagalan hanya menjadi status per ekstensi.
@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         downloads.onFirstEnqueue = null
         tabs.onFullScreenChange = null
+        // Sesi tab yang sedang mengambang tetap hidup (dikelola FloatService).
         tabs.closeAll()
         super.onDestroy()
     }

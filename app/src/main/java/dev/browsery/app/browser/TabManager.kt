@@ -22,6 +22,10 @@ import kotlinx.coroutines.launch
  * Tab baru kosong tidak membuat session (menghemat RAM) sampai pengguna menavigasi.
  * Tab normal latar belakang dibatasi [maxLoaded] (menurut memori perangkat, lihat [TabLimits]); yang melebihi
  * batas dilepas dan dimuat ulang dari URL terakhir saat dipilih (posisi scroll/form tidak dipertahankan).
+ *
+ * Satu instance per proses (BrowseryApp.tabs). Tab yang sedang tampil di jendela mengambang "dipin": sesinya tidak
+ * dilepas dan tidak ditutup saat Activity dihancurkan. Memilih/menutup tab itu dari Browsery memberi tahu
+ * [dockListener] agar jendela mengambangnya ditutup (tab tetap ada).
  */
 class TabManager(context: Context, private val db: AppDatabase) {
     private val appContext = context.applicationContext
@@ -32,8 +36,12 @@ class TabManager(context: Context, private val db: AppDatabase) {
         private set
 
     private val controllers = mutableStateMapOf<String, BrowserController>()
+    private val pinned = HashSet<String>()
 
     var onFullScreenChange: ((Boolean) -> Unit)? = null
+
+    /** Dipanggil dengan id tab yang akan ditampilkan/ditutup di Browsery; pemilik jendela mengambang menutup jendelanya. */
+    var dockListener: ((String) -> Unit)? = null
 
     private var started = false
     private var restored = false
@@ -64,6 +72,12 @@ class TabManager(context: Context, private val db: AppDatabase) {
             for (e in saved.sortedBy { it.position }) {
                 s = TabOps.add(s, TabRecord(e.id, false, e.url, e.title), activate = e.isActive)
             }
+            // Tab yang sedang mengambang tidak boleh hilang walau belum sempat tersimpan.
+            for (id in pinned) {
+                if (s.tabs.none { it.id == id }) {
+                    state.tabs.firstOrNull { it.id == id }?.let { s = TabOps.add(s, it, activate = false) }
+                }
+            }
             state = s
             if (state.tabs.isEmpty()) newTab(false) else state.activeId?.let { ensureLoaded(it) }
             restored = true
@@ -85,6 +99,29 @@ class TabManager(context: Context, private val db: AppDatabase) {
         return rec.id
     }
 
+    /**
+     * Membuat tab biasa baru yang langsung dipin untuk jendela mengambang (tidak menjadi tab aktif di Browsery).
+     * Tab ini muncul di daftar tab dan tetap ada setelah jendelanya ditutup.
+     */
+    fun openFloatTab(url: String?): Pair<String, BrowserController> {
+        if (state.tabs.isEmpty()) newTab(false)
+        val rec = TabRecord(UUID.randomUUID().toString(), false)
+        state = TabOps.add(state, rec, activate = false)
+        pinned.add(rec.id)
+        val c = createController(rec)
+        c.submit(url?.takeIf { it.isNotBlank() } ?: "about:blank")
+        scheduleSave()
+        return rec.id to c
+    }
+
+    fun pin(id: String) {
+        pinned.add(id)
+    }
+
+    fun unpin(id: String) {
+        pinned.remove(id)
+    }
+
     fun openInNewTab(url: String, isPrivate: Boolean = false) {
         newTab(isPrivate)
         navigate(url)
@@ -99,21 +136,23 @@ class TabManager(context: Context, private val db: AppDatabase) {
 
     fun select(id: String) {
         state = TabOps.select(state, id)
-        ensureLoaded(id)
+        activate(id)
         scheduleSave()
     }
 
     fun closeTab(id: String) {
+        dockListener?.invoke(id)
+        pinned.remove(id)
         syncRecords()
         controllers.remove(id)?.close()
         state = TabOps.close(state, id)
-        if (state.tabs.isEmpty()) newTab(false) else state.activeId?.let { ensureLoaded(it) }
+        if (state.tabs.isEmpty()) newTab(false) else state.activeId?.let { activate(it) }
         scheduleSave()
     }
 
     fun reopenClosed() {
         state = TabOps.reopen(state)
-        state.activeId?.let { ensureLoaded(it) }
+        state.activeId?.let { activate(it) }
         scheduleSave()
     }
 
@@ -122,14 +161,31 @@ class TabManager(context: Context, private val db: AppDatabase) {
         scheduleSave()
     }
 
-    /** Dipanggil saat Activity dihancurkan: simpan lalu tutup semua session. */
+    /**
+     * Dipanggil saat Activity dihancurkan: simpan lalu tutup session, kecuali tab yang sedang mengambang.
+     * Setelah ini [start] dapat dipanggil lagi oleh Activity berikutnya (state dipulihkan dari database).
+     */
     fun closeAll() {
         saveJob?.cancel()
         syncRecords()
         val snapshot = buildSnapshot()
         scope.launch { runCatching { db.savedTabDao().replaceAll(snapshot) } }
-        controllers.values.forEach { it.close() }
-        controllers.clear()
+        val it = controllers.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (e.key !in pinned) {
+                e.value.close()
+                it.remove()
+            }
+        }
+        started = false
+        restored = false
+    }
+
+    /** Menampilkan tab di Browsery: pastikan tidak sedang dipegang jendela mengambang, lalu muat bila perlu. */
+    private fun activate(id: String) {
+        dockListener?.invoke(id)
+        ensureLoaded(id)
     }
 
     private fun ensureLoaded(id: String) {
@@ -150,20 +206,21 @@ class TabManager(context: Context, private val db: AppDatabase) {
         return c
     }
 
-    /** Tekanan memori: simpan posisi tab lalu lepaskan sesi Gecko tab latar normal. Tab aktif dan tab privat tetap. */
+    /** Tekanan memori: simpan posisi tab lalu lepaskan sesi Gecko tab latar normal. Tab aktif, privat, dan mengambang tetap. */
     fun trimBackground() {
         syncRecords()
         val active = state.activeId
         for (rec in state.tabs) {
-            if (rec.id != active && !rec.isPrivate) controllers.remove(rec.id)?.close()
+            if (rec.id != active && !rec.isPrivate && rec.id !in pinned) controllers.remove(rec.id)?.close()
         }
     }
 
-    /** Melepas session tab normal terlama di latar belakang bila melebihi batas. Tab privat tidak dilepas. */
+    /** Melepas session tab normal terlama di latar belakang bila melebihi batas. Tab privat dan mengambang tidak dilepas. */
     private fun enforceLimit(keep: String) {
         while (controllers.size > maxLoaded) {
-            val victim = state.tabs.firstOrNull { it.id != keep && !it.isPrivate && controllers.containsKey(it.id) }
-                ?: return
+            val victim = state.tabs.firstOrNull {
+                it.id != keep && !it.isPrivate && it.id !in pinned && controllers.containsKey(it.id)
+            } ?: return
             syncRecords()
             controllers.remove(victim.id)?.close()
         }

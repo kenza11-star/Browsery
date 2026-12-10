@@ -15,15 +15,18 @@ import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import dev.browsery.app.browser.BrowserController
+import dev.browsery.app.BrowseryApp
+import dev.browsery.app.browser.TabManager
 
 /**
  * Pengelola jendela browser mengambang (maksimal [FloatMath.MAX_WINDOWS]). Berjalan sebagai foreground service agar
- * jendela tetap hidup saat Browsery di latar. Jendela tidak dipulihkan bila proses aplikasi dihentikan sistem.
+ * jendela tetap hidup saat Browsery di latar. Setiap jendela menampilkan satu TAB biasa dari [TabManager]: menutup
+ * jendela tidak menutup tabnya, tab tetap ada di daftar tab Browsery. Jendela tidak dipulihkan bila proses dihentikan.
  */
 class FloatService : Service(), FloatWindow.Host {
     private val windows = ArrayList<FloatWindow>()
     private lateinit var wm: WindowManager
+    private lateinit var tabs: TabManager
     private var userAdjusted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -31,6 +34,8 @@ class FloatService : Service(), FloatWindow.Host {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        tabs = (application as BrowseryApp).tabs
+        tabs.dockListener = { id -> dock(id) }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Jendela mengambang", NotificationManager.IMPORTANCE_LOW))
         val n = buildNotification()
@@ -57,6 +62,7 @@ class FloatService : Service(), FloatWindow.Host {
 
     override fun onDestroy() {
         closeAll()
+        tabs.dockListener = null
         super.onDestroy()
     }
 
@@ -73,7 +79,8 @@ class FloatService : Service(), FloatWindow.Host {
         val top = statusBar()
         val step = (24 * dm.density).toInt()
         val start = FloatMath.cascade(windows.size, dm.widthPixels, dm.heightPixels, top, step)
-        val w = FloatWindow(this, wm, BrowserController(applicationContext, false), start, this, url)
+        val (id, controller) = tabs.openFloatTab(url)
+        val w = FloatWindow(this, wm, controller, id, start, this)
         windows.add(w)
         // Selama belum diatur manual, susun otomatis agar semua jendela memenuhi layar tanpa tumpang tindih.
         if (!userAdjusted && windows.size >= 2) tile()
@@ -93,13 +100,22 @@ class FloatService : Service(), FloatWindow.Host {
     }
 
     private fun closeAll() {
-        windows.toList().forEach { it.close() }
+        windows.toList().forEach {
+            it.close()
+            tabs.unpin(it.tabId)
+        }
         windows.clear()
+    }
+
+    /** Tab dibuka/ditutup dari Browsery: tutup jendela mengambangnya (tabnya sendiri tidak ditutup di sini). */
+    private fun dock(tabId: String) {
+        windows.firstOrNull { it.tabId == tabId }?.let { onClose(it) }
     }
 
     override fun onClose(w: FloatWindow) {
         windows.remove(w)
         w.close()
+        tabs.unpin(w.tabId)
         if (windows.isEmpty()) {
             stopSelf()
         } else {
@@ -128,7 +144,7 @@ class FloatService : Service(), FloatWindow.Host {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Jendela mengambang: ${windows.size}/${FloatMath.MAX_WINDOWS}")
-            .setContentText("Ketuk untuk membuka Browsery")
+            .setContentText("Tab tetap ada di Browsery setelah jendela ditutup")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(0, "Susun", svc(ACTION_TILE, 1))
@@ -145,8 +161,8 @@ class FloatService : Service(), FloatWindow.Host {
         const val EXTRA_URL = "url"
 
         /**
-         * Membuka satu jendela mengambang. Bila izin "Tampil di atas aplikasi lain" belum ada, membuka layar izin sistem
-         * dan mengembalikan false (ketuk menu lagi setelah mengizinkan).
+         * Membuka satu jendela mengambang (sebagai tab baru). Bila izin "Tampil di atas aplikasi lain" belum ada, membuka
+         * layar izin sistem dan mengembalikan false (ketuk menu lagi setelah mengizinkan).
          */
         fun open(ctx: Context, url: String?): Boolean {
             if (!Settings.canDrawOverlays(ctx)) {

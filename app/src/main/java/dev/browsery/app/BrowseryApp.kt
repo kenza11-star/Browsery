@@ -6,6 +6,7 @@ import dev.browsery.app.ai.AiConfigStore
 import dev.browsery.app.ai.AiMemory
 import dev.browsery.app.ai.WatchStore
 import dev.browsery.app.auth.AuthManager
+import dev.browsery.app.browser.TabManager
 import dev.browsery.app.data.AppDatabase
 import dev.browsery.app.download.DownloadManager
 import dev.browsery.app.extensions.ExtensionManager
@@ -18,6 +19,9 @@ import dev.browsery.app.wallpaper.WallpaperController
 class BrowseryApp : Application() {
     /** Satu pengelola unduhan per proses; dipakai oleh UI, BrowserController, dan service. */
     val downloads: DownloadManager by lazy { DownloadManager(this, AppDatabase.get(this)) }
+
+    /** Satu pengelola tab per proses, agar jendela mengambang (service) dan Activity berbagi tab yang sama. */
+    val tabs: TabManager by lazy { TabManager(this, AppDatabase.get(this)) }
 
     val settings: AppSettings by lazy { AppSettings(this) }
 
