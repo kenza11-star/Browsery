@@ -3,7 +3,7 @@ package dev.browsery.app.floating
 /** Kotak jendela dalam piksel layar. */
 data class Box(val x: Int, val y: Int, val w: Int, val h: Int)
 
-/** Perhitungan tata letak jendela mengambang (murni, tanpa Android agar teruji). */
+/** Perhitungan tata letak jendela mengambang (murni, tanpa Android agar teruji). Satu jendela = satu tab. */
 object FloatMath {
     const val MAX_WINDOWS = 4
 
