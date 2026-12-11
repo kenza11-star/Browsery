@@ -6,7 +6,6 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -16,12 +15,12 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
@@ -45,8 +44,9 @@ import kotlin.math.min
  * Satu jendela browser mengambang di atas aplikasi lain (WindowManager, izin "Tampil di atas aplikasi lain").
  * Menampilkan sesi sebuah TAB milik TabManager ([tabId]); menutup jendela hanya melepas tampilan, tabnya tetap ada di
  * Browsery. Tampilan minimal: bilah geser tipis + tombol titik tiga yang membuka panel menu kustom (alamat, tombol aksi,
- * transparansi, tutup). Halaman memenuhi sisa ruang dan mengikuti ukuran jendela. Jendela bisa diciutkan menjadi
- * gelembung, dikunci, dan posisinya diingat per slot.
+ * transparansi, tutup). Di mode mobile, halaman selalu diatur selebar [MOBILE_W] dp (seperti HP biasa) lalu diperkecil
+ * agar pas di jendela yang lebih sempit, sehingga tampilannya tidak padat. Jendela bisa diciutkan menjadi gelembung,
+ * dikunci, dan posisinya diingat per slot.
  */
 class FloatWindow(
     private val ctx: Context,
@@ -78,6 +78,8 @@ class FloatWindow(
     private var closed = false
     private var anim: ValueAnimator? = null
     private var alphaValue = prefs.alpha(slot)
+    private var pendingUpdate = false
+    private var lastDesktop = false
 
     val isMinimized: Boolean get() = minimized
 
@@ -192,6 +194,7 @@ class FloatWindow(
     private val grabBar = LinearLayout(ctx)
     private val progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal)
     private val gv = GeckoView(ctx)
+    private val gvBox = FrameLayout(ctx)
     private val scrim = View(ctx)
     private val panelScroll = PanelScroll(ctx)
     private val panelTitle = TextView(ctx)
@@ -210,6 +213,7 @@ class FloatWindow(
     }
     private val cDesktop = Cell(FloatIcon.Kind.DESKTOP, "Desktop") {
         controller.setDesktop(!controller.isDesktop())
+        fitPage()
         refreshPanel()
     }
     private val cTile = Cell(FloatIcon.Kind.TILE, "Susun") { closePanel(); host.onTile() }
@@ -236,24 +240,22 @@ class FloatWindow(
 
     init {
         val radius = dpf(16f)
-        root.clipToOutline = true
-        root.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, min(radius, min(view.width, view.height) / 2f))
-            }
-        }
+        // Sudut dibulatkan hanya pada bilah atas/bawah dan garis tepi; seluruh jendela TIDAK di-clip agar surface halaman ringan.
         fg.setColor(Color.TRANSPARENT)
         fg.cornerRadius = radius
         fg.setStroke(dp(1), Color.argb(46, 255, 255, 255))
         root.foreground = fg
 
         col.orientation = LinearLayout.VERTICAL
-        col.setBackgroundColor(BG)
+        col.setBackgroundColor(Color.TRANSPARENT)
 
         // Bilah geser tipis: pil di tengah, titik tiga di kanan, gembok (bila terkunci) di kiri.
         grabBar.apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(BAR)
+            background = GradientDrawable().apply {
+                setColor(BAR)
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
         }
@@ -288,10 +290,20 @@ class FloatWindow(
 
         controller.attach()
         gv.setSession(controller.session)
-        gv.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        gvBox.setBackgroundColor(BG)
+        gvBox.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        gv.pivotX = 0f
+        gv.pivotY = 0f
+        gvBox.addView(gv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        gvBox.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob ->
+            if (r - l != or2 - ol || b - t != ob - ot) gvBox.post { fitPage() }
+        }
 
         grip.apply {
-            setBackgroundColor(BAR)
+            background = GradientDrawable().apply {
+                setColor(BAR)
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+            }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22))
             contentDescription = "Ubah ukuran"
             setOnTouchListener(resizeListener())
@@ -299,13 +311,16 @@ class FloatWindow(
 
         col.addView(grabBar)
         col.addView(progress)
-        col.addView(gv)
+        col.addView(gvBox)
         col.addView(grip)
         root.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         // Lapisan gelap di belakang panel; ketuk untuk menutup panel.
         scrim.apply {
-            setBackgroundColor(Color.argb(110, 0, 0, 0))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(110, 0, 0, 0))
+                cornerRadius = radius
+            }
             visibility = View.GONE
             setOnClickListener { closePanel() }
         }
@@ -337,6 +352,32 @@ class FloatWindow(
         wm.addView(root, lp)
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DecelerateInterpolator()).start()
         handler.post(ticker)
+    }
+
+    /**
+     * Mode mobile: halaman diatur selebar [MOBILE_W] dp lalu diperkecil (skala) agar pas di jendela yang lebih sempit,
+     * jadi situs memakai tata letak HP biasa, bukan tata letak sempit yang padat. Jendela yang sudah selebar itu atau
+     * lebih, dan mode desktop, tidak diskalakan.
+     */
+    private fun fitPage() {
+        if (closed) return
+        val w = gvBox.width
+        val h = gvBox.height
+        if (w <= 0 || h <= 0) return
+        val minW = dp(MOBILE_W)
+        val scale = if (controller.isDesktop()) 1f else min(1f, w / minW.toFloat())
+        val g = gv.layoutParams as FrameLayout.LayoutParams
+        val nw = if (scale < 1f) minW else FrameLayout.LayoutParams.MATCH_PARENT
+        val nh = if (scale < 1f) (h / scale).toInt() else FrameLayout.LayoutParams.MATCH_PARENT
+        if (g.width != nw || g.height != nh) {
+            g.width = nw
+            g.height = nh
+            gv.layoutParams = g
+        }
+        gv.pivotX = 0f
+        gv.pivotY = 0f
+        gv.scaleX = scale
+        gv.scaleY = scale
     }
 
     private fun buildPanel() {
@@ -625,10 +666,20 @@ class FloatWindow(
         prefs.saveBox(slot, box())
     }
 
+    /** Menerapkan perubahan layout jendela paling banyak sekali per frame (menggabungkan banyak sentuhan/animasi). */
     private fun update() {
+        if (closed || pendingUpdate) return
+        pendingUpdate = true
+        Choreographer.getInstance().postFrameCallback {
+            pendingUpdate = false
+            applyLayout()
+        }
+    }
+
+    private fun applyLayout() {
         if (closed) return
         fg.cornerRadius = min(dpf(16f), min(lp.width, lp.height) / 2f)
-        root.invalidateOutline()
+        fg.alpha = if (minimized) 0 else 255
         try {
             wm.updateViewLayout(root, lp)
         } catch (e: IllegalArgumentException) {
@@ -664,11 +715,11 @@ class FloatWindow(
         } else {
             lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
-        update()
+        applyLayout()
         if (!on) {
             hideIme()
             urlField.clearFocus()
-            preIme?.let { animateTo(it, 200) }
+            preIme?.let { animateTo(it, 200, instantSize = true) }
             preIme = null
         }
     }
@@ -679,7 +730,10 @@ class FloatWindow(
         if (!urlField.hasFocus()) gv.requestFocus()
     }
 
-    /** Keyboard muncul: naikkan (dan bila perlu pendekkan) jendela supaya tidak tertutup; kembali setelah keyboard hilang. */
+    /**
+     * Keyboard muncul: naikkan (dan bila perlu pendekkan) jendela supaya tidak tertutup; kembali setelah keyboard hilang.
+     * Ukuran berubah langsung (tanpa animasi) agar halaman tidak menata ulang berkali-kali saat mengetik.
+     */
     private fun onIme(visible: Boolean, overlap: Int) {
         if (closed || minimized) return
         if (visible && overlap > 0) {
@@ -693,9 +747,9 @@ class FloatWindow(
                 h = (b.h - (top - y)).coerceAtLeast(minOf(dp(MIN_H), b.h))
                 y = top
             }
-            animateTo(Box(b.x, y, b.w, h), 160)
+            animateTo(Box(b.x, y, b.w, h), 160, instantSize = true)
         } else if (!visible) {
-            preIme?.let { animateTo(it, 200) }
+            preIme?.let { animateTo(it, 200, instantSize = true) }
             preIme = null
         }
     }
@@ -756,6 +810,11 @@ class FloatWindow(
         val st = controller.state
         progress.visibility = if (st.isLoading && !minimized) View.VISIBLE else View.INVISIBLE
         progress.progress = st.progress
+        val d = controller.isDesktop()
+        if (d != lastDesktop) {
+            lastDesktop = d
+            fitPage()
+        }
         if (minimized) {
             val letter = (st.host ?: "").removePrefix("www.").firstOrNull()?.uppercaseChar()?.toString() ?: "•"
             bubble.set(letter, st.isLoading, st.progress)
@@ -775,9 +834,14 @@ class FloatWindow(
 
     private fun lerp(a: Int, b: Int, t: Float): Int = (a + (b - a) * t).toInt()
 
-    private fun animateTo(b: Box, ms: Long = 240) {
+    /** [instantSize]: ukuran langsung berubah ke tujuan, hanya posisi yang dianimasikan (menghindari tata ulang halaman tiap frame). */
+    private fun animateTo(b: Box, ms: Long = 240, instantSize: Boolean = false) {
         if (closed) return
         anim?.cancel()
+        if (instantSize) {
+            lp.width = b.w
+            lp.height = b.h
+        }
         val f = box()
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = ms
@@ -786,8 +850,10 @@ class FloatWindow(
                 val t = v.animatedValue as Float
                 lp.x = lerp(f.x, b.x, t)
                 lp.y = lerp(f.y, b.y, t)
-                lp.width = lerp(f.w, b.w, t)
-                lp.height = lerp(f.h, b.h, t)
+                if (!instantSize) {
+                    lp.width = lerp(f.w, b.w, t)
+                    lp.height = lerp(f.h, b.h, t)
+                }
                 update()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -822,8 +888,9 @@ class FloatWindow(
     }
 
     companion object {
-        const val MIN_W = 180
+        const val MIN_W = 220
         const val MIN_H = 150
+        private const val MOBILE_W = 412
         private const val BUBBLE = 56
         private val BG = Color.parseColor("#121317")
         private val BAR = Color.parseColor("#1B1C22")
